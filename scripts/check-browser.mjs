@@ -289,12 +289,24 @@ const migrationMonday = '2026-10-19';
 const thursdayCourses = ['数学物理方法', '硕士研究生思政课（必修）'].sort();
 
 async function checkCourseEditing(protocol, url, directory) {
-  const { evaluate } = protocol;
+  const { call, evaluate } = protocol;
   await freezeCampusDate(protocol);
   const page = await preparePage(protocol, url, 1440, 900);
   const { click, text, visibleCourses, isOpen, isVisible, reload, viewport, openCourse, verifyPage } = page;
   const { waitForWeek } = semesterControls(protocol, page);
   const saved = () => waitFor(async () => !await isOpen('#course-editor'), '保存后编辑表单应自动关闭。');
+  const slot = (day, start, end = start) => `button.empty-slot[data-day="${day}"][data-start="${start}"][data-end="${end}"]`;
+  const desktopSlot = (day, start, end) => `#schedule-rows ${slot(day, start, end)}`;
+  const hasSlot = selector => evaluate(selector => Boolean(document.querySelector(selector)), selector);
+
+  async function assertCourseDefaults(defaults) {
+    assert(await isOpen('#course-editor'));
+    const actual = await evaluate(keys => {
+      const fields = document.querySelector('#course-form').elements;
+      return Object.fromEntries(keys.map(name => [name, fields.namedItem(name).value]));
+    }, Object.keys(defaults));
+    assert.deepEqual(actual, Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, String(value)])));
+  }
 
   async function selectWeek(week) {
     await evaluate(week => {
@@ -333,6 +345,7 @@ async function checkCourseEditing(protocol, url, directory) {
   const newName = '课程编辑回归测试';
   const editedName = '更新后的晚间课程';
   const deletedName = '工程英语';
+  const courseFields = { name: newName, group: '测试班', teacher: '测试教师', room: '测试教室' };
   assert.equal((await visibleCourses()).length, 8);
   assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#schedule-heading th')]
     .slice(1).map(day => day.textContent.trim())),
@@ -348,6 +361,29 @@ async function checkCourseEditing(protocol, url, directory) {
   await click('#export-calendar');
   assert.match(await text('#course-status'), /(?:学期设置|第\s*1\s*周)/);
 
+  await click(desktopSlot(5, 3));
+  await assertCourseDefaults({ day: 5, timeBlock: 'daytime', start: 3, end: 3, firstWeek: 1, lastWeek: 16 });
+  await click('#cancel-editor');
+  await click(desktopSlot(5, 10, 11));
+  await assertCourseDefaults({ day: 5, timeBlock: 'evening', evening: 11, firstWeek: 1, lastWeek: 16 });
+  await click('#cancel-editor');
+
+  const sundayLong = desktopSlot(6, 10, 12);
+  assert(await isVisible(sundayLong));
+  assert(await evaluate(selector => {
+    const button = document.querySelector(selector);
+    button.focus();
+    return document.activeElement === button;
+  }, sundayLong));
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+  await call('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
+  await call('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+  await assertCourseDefaults({ day: 6, timeBlock: 'evening', evening: 12, firstWeek: 1, lastWeek: 16 });
+  await click('#cancel-editor');
+  assert.equal((await visibleCourses()).length, 8);
+  assert(!(await hasSlot(desktopSlot(0, 4))), '已有课程跨节占用的格子不应提供新增入口。');
+  assert(!(await hasSlot(desktopSlot(4, 6))), '全部周次视图应计入任一显示周次的课程。');
+
   await click('#new-course');
   assert(await isOpen('#course-editor'));
   assert.deepEqual(await evaluate(() => [...document.querySelector('#course-form').elements.day.options]
@@ -356,17 +392,22 @@ async function checkCourseEditing(protocol, url, directory) {
   await click('#save-course');
   assert(await evaluate(() => document.querySelector('#course-form').elements.name.validity.valueMissing));
   assert(await isOpen('#course-editor'));
-  await fill({ name: newName, group: '测试班', teacher: '测试教师', room: '测试教室', day: 0, timeBlock: 'daytime', start: 3, end: 4, firstWeek: 1, lastWeek: 2 });
+  await fill({ ...courseFields, day: 0, timeBlock: 'daytime', start: 3, end: 4, firstWeek: 1, lastWeek: 2 });
   await click('#save-course');
   const conflict = await waitFor(() => text('#course-form-error'), '周次和节次同时冲突时应提示错误。');
   assert.match(conflict, /数字集成电路设计/);
   assert(await isOpen('#course-editor'));
   assert.equal((await visibleCourses()).length, 8);
 
-  await fill({ day: 4, start: 6, end: 7, firstWeek: 9, lastWeek: 10 });
+  await click('#cancel-editor');
+  await selectWeek(9);
+  await click(desktopSlot(4, 6));
+  await assertCourseDefaults({ day: 4, timeBlock: 'daytime', start: 6, end: 6, firstWeek: 9, lastWeek: 9 });
+  await fill({ ...courseFields, end: 7, lastWeek: 10 });
   await click('#save-course');
   await saved();
   assert((await visibleCourses()).includes(newName));
+  await selectWeek(0);
   assert((await visibleCourses()).includes('工程伦理'));
   await selectWeek(8);
   assert(!(await visibleCourses()).includes(newName));
@@ -382,6 +423,13 @@ async function checkCourseEditing(protocol, url, directory) {
   [['星期六', '当天无课'], ['星期日', '当天无课']]);
   assert(await isVisible('.evening'));
   assert.match(await text('.evening'), /19:00\s*[–-]\s*20:30.*19:00\s*[–-]\s*21:20/s);
+
+  await selectWeek(10);
+  await click('#mobile-schedule section:last-child .mobile-vacancies summary');
+  await click(`#mobile-schedule ${slot(6, 10, 12)}`);
+  await assertCourseDefaults({ day: 6, timeBlock: 'evening', evening: 12, firstWeek: 10, lastWeek: 10 });
+  await click('#cancel-editor');
+
   await openCourse(newName);
   await click('#edit-course');
   assert(await evaluate(() => {
@@ -399,6 +447,7 @@ async function checkCourseEditing(protocol, url, directory) {
   await click('#course-detail .close-button');
   await viewport(1440, 900);
   assert.deepEqual(await eveningPlacement(editedName), [6, -1]);
+  assert(!(await hasSlot(desktopSlot(5, 10, 12))), '已占用的第 10–11 节应挡住重叠的第 10–12 节。');
 
   await openCourse(editedName);
   await click('#edit-course');
@@ -406,10 +455,14 @@ async function checkCourseEditing(protocol, url, directory) {
   await click('#save-course');
   await saved();
   assert.deepEqual(await eveningPlacement(editedName), [-1, 7]);
+  assert(!(await hasSlot(sundayLong)));
+  assert(!(await hasSlot(desktopSlot(6, 10, 11))), '已占用的第 10–12 节应挡住重叠的第 10–11 节。');
   await selectWeek(10);
   assert((await visibleCourses()).includes(editedName));
   await selectWeek(11);
   assert(!(await visibleCourses()).includes(editedName));
+  assert(await isVisible(sundayLong));
+  assert(await isVisible(desktopSlot(6, 10, 11)));
   await reload();
   assert(!(await visibleCourses()).includes(newName));
   await openCourse(editedName);
@@ -685,5 +738,5 @@ for (const entry of entries) {
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log(`已验证周末晚间排课、课程编辑、学期设置、备份恢复和日历下载（${entry}）`);
+  console.log(`已验证空白格排课、周末晚间排课、课程编辑、学期设置、备份恢复和日历下载（${entry}）`);
 }

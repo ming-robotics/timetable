@@ -1,5 +1,7 @@
 (() => {
   const { school, program, weekCount, selectedCredits, weekdays, afternoonStart, periods, evening } = scheduleData;
+  const daytimeSlots = periods.map((time, index) => ({ start: index + 1, end: index + 1, time }));
+  const slots = [...daytimeSlots, ...evening];
   const byId = id => document.getElementById(id);
   const weekPicker = byId('week-picker');
   const previousWeek = byId('previous-week');
@@ -33,7 +35,7 @@
       renderSchedule();
     },
   });
-  const setDetailCourse = setupCourseEditor({
+  const { setDetailCourse, openNewCourse } = setupCourseEditor({
     schedule: scheduleData,
     store,
     getWeek: () => Number(weekPicker.value),
@@ -109,13 +111,48 @@
   }
 
   function courseCell(courses, todayDay, { rowSpan = 1, showTime = false } = {}) {
-    if (!courses.length) return document.createElement('td');
     const cell = createElement('td', 'course-cell');
     cell.rowSpan = rowSpan;
     cell.style.setProperty('--course-span', showTime ? 1 : rowSpan);
     for (const course of courses) {
       cell.append(courseCard(course, { showTime, isToday: course.day === todayDay }));
     }
+    return cell;
+  }
+
+  function emptySlotButton(day, { start, end, time }, withLabel = false) {
+    const button = createElement('button', 'empty-slot');
+    const period = formatPeriodRange(start, end);
+    const hours = formatTimeRange(...time);
+    const description = `${weekdays[day]} ${period} ${hours}，新增课程`;
+    button.type = 'button';
+    button.dataset.day = day;
+    button.dataset.start = start;
+    button.dataset.end = end;
+    button.setAttribute('aria-label', description);
+    const icon = createElement('span', 'plus-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+    if (withLabel) {
+      const label = createElement('span', 'empty-slot-label');
+      label.append(createElement('span', '', period), createElement('span', 'empty-slot-hours', hours));
+      button.append(label);
+    } else {
+      button.title = description;
+    }
+    button.addEventListener('click', () => openNewCourse({ day, start, end }));
+    return button;
+  }
+
+  function vacantCell(day, slot) {
+    const cell = createElement('td', 'vacant-cell');
+    cell.append(emptySlotButton(day, slot));
+    return cell;
+  }
+
+  function overlappingCell() {
+    const cell = createElement('td', 'overlapping-slot');
+    cell.append(createElement('span', 'overlapping-slot-note', '时段重叠'));
     return cell;
   }
 
@@ -145,7 +182,7 @@
     return heading;
   }
 
-  function renderGrid(visibleCourses, dates, todayDay) {
+  function renderGrid(coursesByDay, dates, todayDay) {
     const headings = weekdays.map((_, day) => {
       const heading = weekdayHeading('th', day, dates, todayDay);
       heading.scope = 'col';
@@ -153,43 +190,47 @@
     });
     scheduleHeading.replaceChildren(scheduleHeading.firstElementChild, ...headings);
 
-    const byDay = weekdays.map((_, day) => visibleCourses.filter(course => course.day === day));
-    const daytimeGroups = byDay.map(dailyCourses =>
+    const daytimeGroups = coursesByDay.map(dailyCourses =>
       groupCoursesByPeriod(dailyCourses.filter(course => isDaytimeRange(periods, course))));
 
-    const rows = periods.map((time, index) => {
-      const number = index + 1;
-      const row = createElement('tr', number === afternoonStart ? 'session-start' : '');
-      row.append(periodHeading(number, number, time));
+    const rows = daytimeSlots.map(slot => {
+      const row = createElement('tr', slot.start === afternoonStart ? 'session-start' : '');
+      row.append(periodHeading(slot.start, slot.end, slot.time));
 
-      for (const dayGroups of daytimeGroups) {
-        const group = dayGroups.find(item => item.start <= number && item.end >= number);
-        if (group && group.start !== number) continue;
-        row.append(courseCell(group?.courses ?? [], todayDay, {
-          rowSpan: group ? group.end - group.start + 1 : 1,
-          showTime: group?.courses.length > 1,
-        }));
+      for (const [day, groups] of daytimeGroups.entries()) {
+        const group = groups.find(item => item.start <= slot.start && item.end >= slot.start);
+        if (!group) {
+          row.append(vacantCell(day, slot));
+        } else if (group.start === slot.start) {
+          row.append(courseCell(group.courses, todayDay, {
+            rowSpan: group.end - group.start + 1,
+            showTime: group.courses.length > 1,
+          }));
+        }
       }
       return row;
     });
 
-    const eveningRows = evening.map(({ start, end, time }, index) => {
+    const eveningRows = evening.map((slot, index) => {
       const row = createElement('tr', index === 0 ? 'evening-session session-start' : 'evening-session');
-      row.append(periodHeading(start, end, time));
-      for (const dailyCourses of byDay) {
-        const sessionCourses = dailyCourses.filter(course => course.start === start && course.end === end);
-        row.append(courseCell(sessionCourses, todayDay));
+      row.append(periodHeading(slot.start, slot.end, slot.time));
+      for (const [day, dailyCourses] of coursesByDay.entries()) {
+        const sessionCourses = dailyCourses.filter(course => course.start === slot.start && course.end === slot.end);
+        if (sessionCourses.length) {
+          row.append(courseCell(sessionCourses, todayDay));
+        } else {
+          row.append(isCourseSlotAvailable(slot, dailyCourses) ? vacantCell(day, slot) : overlappingCell());
+        }
       }
       return row;
     });
     scheduleRows.replaceChildren(...rows, ...eveningRows);
   }
 
-  function renderMobile(visibleCourses, dates, todayDay) {
-    const sections = weekdays.map((_, day) => {
+  function renderMobile(coursesByDay, dates, todayDay) {
+    const sections = coursesByDay.map((dailyCourses, day) => {
       const section = document.createElement('section');
       section.append(weekdayHeading('h3', day, dates, todayDay));
-      const dailyCourses = visibleCourses.filter(course => course.day === day);
 
       for (const course of dailyCourses) {
         const session = createElement('div', 'mobile-session');
@@ -202,6 +243,17 @@
         section.append(session);
       }
       if (dailyCourses.length === 0) section.append(createElement('p', 'no-courses', '当天无课'));
+
+      const availableSlots = slots.filter(slot => isCourseSlotAvailable(slot, dailyCourses));
+      if (availableSlots.length) {
+        const vacancies = createElement('details', 'mobile-vacancies');
+        const summary = createElement('summary', '', '空闲节次');
+        summary.setAttribute('aria-label', `${weekdays[day]}空闲节次`);
+        const grid = createElement('div', 'mobile-vacancy-grid');
+        grid.append(...availableSlots.map(slot => emptySlotButton(day, slot, true)));
+        vacancies.append(summary, grid);
+        section.append(vacancies);
+      }
       return section;
     });
     mobileSchedule.replaceChildren(...sections);
@@ -230,6 +282,7 @@
     const todayDay = week === position.week ? position.day : null;
     const dates = week && semesterMonday ? getSemesterWeekDates(semesterMonday, week) : [];
     const visibleCourses = getCoursesForWeek(courses, week);
+    const coursesByDay = weekdays.map((_, day) => visibleCourses.filter(course => course.day === day));
     const label = week === 0 ? '全部周次' : formatWeekRange(week);
     weekPicker.value = String(week);
     previousWeek.disabled = week === 0;
@@ -241,8 +294,8 @@
     byId('week-status').textContent = `${label}，共 ${visibleCourses.length} 门课程`;
     byId('print-week').textContent = label;
     renderSemesterStatus(position, week);
-    renderGrid(visibleCourses, dates, todayDay);
-    renderMobile(visibleCourses, dates, todayDay);
+    renderGrid(coursesByDay, dates, todayDay);
+    renderMobile(coursesByDay, dates, todayDay);
   }
 
   function selectWeek(week) {

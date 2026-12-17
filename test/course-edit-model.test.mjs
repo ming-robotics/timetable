@@ -7,8 +7,8 @@ const browser = createContext();
 for (const path of ['../src/data/schedule.js', '../src/schedule-model.js']) {
   runInContext(await readFile(new URL(path, import.meta.url), 'utf8'), browser);
 }
-const { scheduleData, validateCourse, getCourseTime, groupCoursesByPeriod } = runInContext(
-  '({ scheduleData, validateCourse, getCourseTime, groupCoursesByPeriod })',
+const { scheduleData, validateCourse, getCourseTime, groupCoursesByPeriod, getCoursesForWeek, isCourseSlotAvailable } = runInContext(
+  '({ scheduleData, validateCourse, getCourseTime, groupCoursesByPeriod, getCoursesForWeek, isCourseSlotAvailable })',
   browser,
 );
 
@@ -89,6 +89,26 @@ test('overlapping periods may be reused in different weeks, with shared edges co
   const longerEvening = { ...draft, start: 10, end: 12 };
   assert.match(validateCourse(longerEvening, [eveningCourse], scheduleData), /冲突/);
   assert.equal(validateCourse({ ...longerEvening, lastWeek: 5 }, [eveningCourse], scheduleData), '');
+});
+
+test('daytime slot availability treats occupied boundaries as overlaps and adjacent periods as free', () => {
+  const dayCourses = [{ start: 3, end: 5 }];
+  assert.equal(isCourseSlotAvailable({ start: 3, end: 5 }, []), true);
+  assert.equal(isCourseSlotAvailable({ start: 3, end: 5 }, dayCourses), false);
+  assert.equal(isCourseSlotAvailable({ start: 2, end: 3 }, dayCourses), false);
+  assert.equal(isCourseSlotAvailable({ start: 4, end: 4 }, dayCourses), false);
+  assert.equal(isCourseSlotAvailable({ start: 5, end: 6 }, dayCourses), false);
+  assert.equal(isCourseSlotAvailable({ start: 2, end: 2 }, dayCourses), true);
+  assert.equal(isCourseSlotAvailable({ start: 6, end: 6 }, dayCourses), true);
+});
+
+test('either evening combination blocks the other only in the displayed weeks that include its course', () => {
+  const [shortEvening, longEvening] = scheduleData.evening;
+  const courses = [{ ...draft, ...shortEvening, day: 6, firstWeek: 2, lastWeek: 3 }];
+  assert.equal(isCourseSlotAvailable(longEvening, getCoursesForWeek(courses, 2)), false);
+  assert.equal(isCourseSlotAvailable(longEvening, getCoursesForWeek(courses, 0)), false);
+  assert.equal(isCourseSlotAvailable(longEvening, getCoursesForWeek(courses, 4)), true);
+  assert.equal(isCourseSlotAvailable(shortEvening, [longEvening]), false);
 });
 
 test('each day’s grid groups transitive period overlaps without merging adjacent slots or mutating inputs', () => {

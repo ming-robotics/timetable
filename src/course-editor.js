@@ -29,7 +29,7 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     byId('evening-fields').hidden = !evening;
   }
 
-  function openEditor(course = null) {
+  function openEditor(course = null, slot = {}) {
     editingCourse = course;
     form.reset();
     formError.hidden = true;
@@ -38,17 +38,22 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
       fields[field].value = course?.[field] ?? '';
     }
     const selectedWeek = getWeek();
-    const isEvening = course && !isDaytimeRange(schedule.periods, course);
-    fields.day.value = course?.day ?? 0;
-    fields.start.value = !isEvening && course ? course.start : 1;
-    fields.end.value = !isEvening && course ? course.end : 1;
-    fields.evening.value = isEvening ? course.end : schedule.evening[0].end;
+    const { day = 0, start = 1, end = 1 } = course ?? slot;
+    const isEvening = !isDaytimeRange(schedule.periods, { start, end });
+    fields.day.value = day;
+    fields.start.value = isEvening ? 1 : start;
+    fields.end.value = isEvening ? 1 : end;
+    fields.evening.value = isEvening ? end : schedule.evening[0].end;
     fields.timeBlock.value = isEvening ? 'evening' : 'daytime';
     fields.firstWeek.value = course?.firstWeek ?? (selectedWeek || 1);
     fields.lastWeek.value = course?.lastWeek ?? (selectedWeek || schedule.weekCount);
     fields.arranged.checked = course?.arranged ?? false;
     updateTimeFields();
     editor.showModal();
+  }
+
+  function openNewCourse(slot) {
+    openEditor(null, slot);
   }
 
   async function commit(dialog, errorOutput, action, message, focusId) {
@@ -101,7 +106,7 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     commit(editor, formError, () => store.save(course, original), message, course.id);
   });
 
-  byId('new-course').addEventListener('click', () => openEditor());
+  byId('new-course').addEventListener('click', () => openNewCourse());
   byId('edit-course').addEventListener('click', () => openEditor(selectedCourse));
   byId('close-editor').addEventListener('click', () => editor.close());
   byId('cancel-editor').addEventListener('click', () => editor.close());
@@ -121,5 +126,8 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     });
   }
 
-  return course => { selectedCourse = course; };
+  return {
+    setDetailCourse(course) { selectedCourse = course; },
+    openNewCourse,
+  };
 }

@@ -67,6 +67,14 @@ function normalizeCourse(course) {
   };
 }
 
+function periodRangesOverlap(first, second) {
+  return first.start <= second.end && second.start <= first.end;
+}
+
+function isCourseSlotAvailable(slot, dayCourses) {
+  return !dayCourses.some(course => periodRangesOverlap(slot, course));
+}
+
 function validateCourse(draft, courses, schedule) {
   const { id, name, day, start, end, firstWeek, lastWeek } = draft;
   if (typeof name !== 'string' || !name.trim()) return '请输入课程名称。';
@@ -90,7 +98,7 @@ function validateCourse(draft, courses, schedule) {
   const conflict = courses.find(course => (
     (id == null || course.id !== id)
     && course.day === day
-    && start <= course.end && course.start <= end
+    && periodRangesOverlap(draft, course)
     && firstWeek <= course.lastWeek && course.firstWeek <= lastWeek
   ));
   return conflict ? `上课时间与「${conflict.name}」冲突，请调整节次或周次。` : '';

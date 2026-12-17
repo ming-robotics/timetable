@@ -21,7 +21,9 @@
 
 ## 在网页上编辑课程
 
-- 点击右上角的「新增课程」填写名称、星期、节次和起止周，星期可选周一至周日。添加晚课时，把「上课时段」设为「晚间」，再选择第 10–11 节或第 10–12 节。教师、班级和地点可以留空。
+- 点击桌面课表里的空白格，即可带入星期和节次新增课程。手机上展开当天的「空闲节次」后点选时段。周一至周日、白天和两种晚间节次都可使用。
+- 在某一周排课时，起止周默认都是该周。在「全部周次」排课时，默认使用整个学期，两种情况下都可在表单中调整。查看全部周次时，空白格表示整个学期都空闲的时段。两种晚间节次相互重叠，其中一个有课时，另一个时段也会标为占用。
+- 也可以用右上角的「新增课程」手动选择星期、节次和起止周。教师、班级和地点可以留空。
 - 点击任意课程卡片，在详情里选择「编辑课程」或「删除课程」。删除需要确认。
 - 如果两门课的星期、节次和开课周次同时重叠，保存时会提示冲突。同一时段在不同周次可以安排不同课程。「全部周次」会显示对应的课程和周次。
 - 改动保存在当前浏览器的本地存储中，同一个网页入口刷新或重新打开后会继续使用。切换浏览器、配置文件或文件路径时，可能会看到各自的课表。清除浏览器本地数据会移除保存的改动。
@@ -45,7 +47,7 @@
 node --test
 ```
 
-可以用 Chrome、Edge 或 Chromium 运行浏览器回归检查。脚本使用临时浏览器配置，核对周末和晚间空档的显示、周末晚课的编辑与导出、JSON 备份恢复和学期设置。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
+可以用 Chrome、Edge 或 Chromium 运行浏览器回归检查。脚本使用临时浏览器配置，核对桌面空白格和手机空闲节次的预填、周末晚课的保存与导出、JSON 备份恢复和学期设置。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
 
 ```sh
 node scripts/check-browser.mjs
@@ -54,7 +56,7 @@ node scripts/check-browser.mjs
 ## 维护课表
 
 - [`src/data/schedule.js`](src/data/schedule.js) 集中存放原始课程、节次时间、原始学分和默认学期周数。课程 `id` 要唯一，同一门原始课程调整时间时应保留其 ID。`day` 从 0 开始，对应 `weekdays` 的位置。`start` 和 `end` 是从 1 开始的节次，`firstWeek` 和 `lastWeek` 是从 1 开始的教学周，两种范围均包含首尾。
-- [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算及冲突校验。[`src/course-store.js`](src/course-store.js) 在 `jxnu-timetable:courses` 保存相对于原始课程的改动与学期日期，已有的 `jxnu-timetable:semester` 日期仍可作为兼容来源。恢复会检查本地数据自预览以来是否有变化，再用一次本地存储写入提交课程和日期。
+- [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算和节次重叠判断，课表空闲状态与保存校验共用同一套节次规则。[`src/course-store.js`](src/course-store.js) 在 `jxnu-timetable:courses` 保存相对于原始课程的改动与学期日期，已有的 `jxnu-timetable:semester` 日期仍可作为兼容来源。恢复会检查本地数据自预览以来是否有变化，再用一次本地存储写入提交课程和日期。
 - [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
 - [`src/course-backup.js`](src/course-backup.js) 校验和转换 `jxnu-timetable-backup` 格式。JSON 版本 `2` 保存完整课程快照和 `semesterMonday`，其值为 `YYYY-MM-DD` 格式的周一日期，或表示未设置的 `null`。读取版本 `1` 时只恢复课程。变更格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
 - [`src/calendar-export.js`](src/calendar-export.js) 复用教学周日期与课程节次定义，将每次课生成单独的日历事件。文件按 iCalendar 规范写入 UTC 起止时间，以及 UTF-8 文本和续行。 [iCalendar 规范](https://www.rfc-editor.org/rfc/rfc5545.html)
