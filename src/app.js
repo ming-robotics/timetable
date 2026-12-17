@@ -1,5 +1,5 @@
 (() => {
-  const { school, program, weekCount, selectedCredits, weekdays, afternoonStart, periods, evening, courses } = scheduleData;
+  const { school, program, weekCount, selectedCredits, weekdays, afternoonStart, periods, evening } = scheduleData;
   const byId = id => document.getElementById(id);
   const weekPicker = byId('week-picker');
   const previousWeek = byId('previous-week');
@@ -7,6 +7,18 @@
   const scheduleRows = byId('schedule-rows');
   const mobileSchedule = byId('mobile-schedule');
   const courseDetail = byId('course-detail');
+  const courseStatus = byId('course-status');
+  const store = createCourseStore({
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+  }, scheduleData);
+  let courses = scheduleData.courses;
+  const setDetailCourse = setupCourseEditor({
+    schedule: scheduleData,
+    store,
+    getWeek: () => Number(weekPicker.value),
+    onChange: applyCourseChange,
+  });
 
   function createElement(tag, className, content) {
     const element = document.createElement(tag);
@@ -16,36 +28,54 @@
   }
 
   function showDetails(course) {
+    setDetailCourse(course);
     byId('detail-title').textContent = course.name;
-    byId('detail-class').textContent = course.arranged ? `${course.group} · 人工安排` : course.group;
-    byId('detail-time').textContent = `${weekdays[course.day]} ${formatPeriodRange(course.start, course.end)} · ${getCourseTime(periods, course)}`;
-    byId('detail-room').textContent = course.room;
-    byId('detail-teacher').textContent = course.teacher;
+    byId('detail-class').textContent = [course.group, course.arranged ? '人工安排' : ''].filter(Boolean).join(' · ');
+    byId('detail-time').textContent = `${weekdays[course.day]} ${formatPeriodRange(course.start, course.end)} · ${getCourseTime(periods, course, evening)}`;
+    byId('detail-room').textContent = course.room || '未填写';
+    byId('detail-teacher').textContent = course.teacher || '未填写';
     byId('detail-weeks').textContent = formatWeekRange(course.firstWeek, course.lastWeek);
     courseDetail.showModal();
   }
 
-  function courseCard(course) {
+  function courseCard(course, showTime = false) {
     const card = createElement('button', `course ${course.theme}`);
     const weeks = formatWeekRange(course.firstWeek, course.lastWeek);
-    const time = getCourseTime(periods, course);
+    const time = getCourseTime(periods, course, evening);
     card.type = 'button';
-    card.setAttribute('aria-label', `${course.name}，${course.group}，${weekdays[course.day]} ${time}，${course.room}，${course.teacher}，${weeks}。查看课程详情`);
+    card.dataset.courseId = course.id;
+    const description = [course.name, course.group, `${weekdays[course.day]} ${time}`, course.room, course.teacher, weeks];
+    card.setAttribute('aria-label', `${description.filter(Boolean).join('，')}。查看课程详情`);
     const metadata = createElement('span', 'course-meta');
     metadata.append(
-      createElement('span', '', `${course.teacher} · ${course.group}`),
+      createElement('span', '', [course.teacher, course.group].filter(Boolean).join(' · ')),
       createElement('span', 'course-weeks', formatWeekRange(course.firstWeek, course.lastWeek, { compact: true })),
     );
-    card.append(
-      createElement('span', 'course-title', course.name),
-      createElement('span', 'course-room', course.room),
-      metadata,
-    );
+    card.append(createElement('span', 'course-title', course.name));
+    if (showTime) {
+      card.append(createElement('span', 'course-slot', `${formatPeriodRange(course.start, course.end)} · ${time}`));
+    }
+    if (course.room) card.append(createElement('span', 'course-room', course.room));
+    card.append(metadata);
     card.addEventListener('click', () => showDetails(course));
     return card;
   }
 
+  function courseCell(group, isEvening = false) {
+    if (!group?.courses.length) return document.createElement('td');
+    const cell = createElement('td', 'course-cell');
+    if (!isEvening) cell.rowSpan = group.end - group.start + 1;
+    const showTime = isEvening || group.courses.length > 1;
+    cell.style.setProperty('--course-span', showTime ? 1 : cell.rowSpan);
+    for (const course of group.courses) cell.append(courseCard(course, showTime));
+    return cell;
+  }
+
   function renderGrid(visibleCourses) {
+    const byDay = weekdays.map((_, day) => visibleCourses.filter(course => course.day === day));
+    const daytimeGroups = byDay.map(dailyCourses =>
+      groupCoursesByPeriod(dailyCourses.filter(course => isDaytimeRange(periods, course))));
+
     const rows = periods.map(([start, end], index) => {
       const number = index + 1;
       const row = createElement('tr', number === afternoonStart ? 'session-start' : '');
@@ -54,20 +84,21 @@
       timeCell.append(createElement('span', '', formatTimeRange(start, end)));
       row.append(timeCell);
 
-      weekdays.forEach((_, day) => {
-        const course = visibleCourses.find(item => item.day === day && item.start <= number && item.end >= number);
-        if (course && course.start < number) return;
-
-        const cell = createElement('td', course ? 'course-cell' : '');
-        if (course) {
-          cell.rowSpan = course.end - course.start + 1;
-          cell.style.setProperty('--course-span', cell.rowSpan);
-          cell.append(courseCard(course));
-        }
-        row.append(cell);
-      });
+      for (const dayGroups of daytimeGroups) {
+        const group = dayGroups.find(item => item.start <= number && item.end >= number);
+        if (!group || group.start === number) row.append(courseCell(group));
+      }
       return row;
     });
+
+    const eveningGroups = byDay.map(dailyCourses => dailyCourses.filter(course => !isDaytimeRange(periods, course)));
+    if (eveningGroups.some(dailyCourses => dailyCourses.length)) {
+      const row = createElement('tr', 'session-start');
+      const timeCell = createElement('th', 'period', '晚间课程');
+      timeCell.scope = 'row';
+      row.append(timeCell, ...eveningGroups.map(dailyCourses => courseCell({ courses: dailyCourses }, true)));
+      rows.push(row);
+    }
     scheduleRows.replaceChildren(...rows);
   }
 
@@ -81,7 +112,7 @@
         const session = createElement('div', 'mobile-session');
         const time = createElement('div', 'session-time');
         time.append(
-          createElement('strong', '', getCourseTime(periods, course)),
+          createElement('strong', '', getCourseTime(periods, course, evening)),
           createElement('span', '', formatPeriodRange(course.start, course.end)),
         );
         session.append(time, courseCard(course));
@@ -107,6 +138,31 @@
     byId('print-week').textContent = label;
     renderGrid(visibleCourses);
     renderMobile(visibleCourses);
+  }
+
+  function showStatus(message, isError = false) {
+    courseStatus.textContent = message;
+    courseStatus.hidden = !message;
+    courseStatus.classList.toggle('course-status-error', isError);
+  }
+
+  function applyCourseChange(savedCourses, message, focusId) {
+    courses = savedCourses;
+    selectWeek(Number(weekPicker.value));
+    const cards = document.querySelectorAll('[data-course-id]');
+    const visibleCard = Array.from(cards).find(card => card.dataset.courseId === focusId && card.getClientRects().length);
+    (visibleCard ?? byId('new-course')).focus();
+    showStatus(message);
+  }
+
+  function loadLocalCourses() {
+    try {
+      courses = store.load();
+      showStatus('');
+    } catch (error) {
+      showStatus(error.message, true);
+    }
+    selectWeek(Number(weekPicker.value));
   }
 
   function setupSchedule() {
@@ -148,7 +204,10 @@
     previousWeek.addEventListener('click', () => selectWeek(Number(weekPicker.value) - 1));
     nextWeek.addEventListener('click', () => selectWeek(Number(weekPicker.value) + 1));
     byId('print-schedule').addEventListener('click', () => window.print());
-    selectWeek(0);
+    window.addEventListener('storage', event => {
+      if (event.key === COURSE_STORAGE_KEY || event.key === null) loadLocalCourses();
+    });
+    loadLocalCourses();
   }
 
   setupSchedule();

@@ -7,6 +7,8 @@ const assets = [
   { type: 'style', path: 'src/styles/schedule.css' },
   { type: 'script', path: 'src/data/schedule.js' },
   { type: 'script', path: 'src/schedule-model.js' },
+  { type: 'script', path: 'src/course-store.js' },
+  { type: 'script', path: 'src/course-editor.js' },
   { type: 'script', path: 'src/app.js' },
 ];
 

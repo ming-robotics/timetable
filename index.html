@@ -14,7 +14,10 @@
         <span class="brand-mark" aria-hidden="true"><span class="calendar-icon"></span></span>
         <span id="school-name"></span>
       </div>
-      <button class="print-button" id="print-schedule" type="button"><span class="print-icon" aria-hidden="true"></span>打印课表</button>
+      <div class="topbar-actions">
+        <button class="print-button" id="print-schedule" type="button"><span class="print-icon" aria-hidden="true"></span><span class="print-label">打印课表</span></button>
+        <button class="primary-button" id="new-course" type="button"><span class="plus-icon" aria-hidden="true"></span>新增课程</button>
+      </div>
     </div>
   </header>
 
@@ -26,7 +29,7 @@
       </div>
       <dl class="hero-stats">
         <div class="hero-stat"><dt id="course-count-label">全部课程</dt><dd id="course-count"></dd></div>
-        <div class="hero-stat"><dt>已选学分</dt><dd id="selected-credits"></dd></div>
+        <div class="hero-stat"><dt>原课表学分</dt><dd id="selected-credits"></dd></div>
       </dl>
     </section>
 
@@ -44,6 +47,7 @@
         <p class="visually-hidden" id="week-status" role="status"></p>
         <p class="print-week" id="print-week"></p>
       </div>
+      <p class="course-status" id="course-status" role="status" hidden></p>
 
       <table class="schedule-grid" aria-label="课程与节次">
         <colgroup><col class="period-column"><col id="weekday-columns"></colgroup>
@@ -79,12 +83,64 @@
       <dt>任课教师</dt><dd id="detail-teacher"></dd>
       <dt>开课周次</dt><dd id="detail-weeks"></dd>
     </dl>
+    <div class="dialog-actions">
+      <button class="danger-outline" id="delete-course" type="button">删除课程</button>
+      <button class="primary-button" id="edit-course" type="button">编辑课程</button>
+    </div>
+  </dialog>
+
+  <dialog class="course-editor" id="course-editor" aria-labelledby="editor-title">
+    <div class="detail-header">
+      <h2 id="editor-title">新增课程</h2>
+      <button class="close-button" type="button" id="close-editor" aria-label="关闭课程编辑">×</button>
+    </div>
+    <form id="course-form">
+      <label class="editor-field">课程名称 <input name="name" type="text" maxlength="80" required autofocus></label>
+      <div class="editor-fields">
+        <label class="editor-field">任课教师 <input name="teacher" type="text" maxlength="48"></label>
+        <label class="editor-field">班级 <input name="group" type="text" maxlength="48"></label>
+      </div>
+      <label class="editor-field">上课地点 <input name="room" type="text" maxlength="100"></label>
+      <div class="editor-fields">
+        <label class="editor-field">星期 <select name="day"></select></label>
+        <label class="editor-field">上课时段 <select name="timeBlock"><option value="daytime">白天</option><option value="evening">晚间</option></select></label>
+      </div>
+      <div class="editor-fields" id="daytime-fields">
+        <label class="editor-field">开始节次 <select name="start"></select></label>
+        <label class="editor-field">结束节次 <select name="end"></select></label>
+      </div>
+      <div id="evening-fields" hidden>
+        <label class="editor-field">晚间节次 <select name="evening"></select></label>
+      </div>
+      <div class="editor-fields">
+        <label class="editor-field">开课周 <input name="firstWeek" type="number" min="1" step="1" required></label>
+        <label class="editor-field">结束周 <input name="lastWeek" type="number" min="1" step="1" required></label>
+      </div>
+      <label class="editor-check"><input name="arranged" type="checkbox"> 人工安排</label>
+      <p class="form-error" id="course-form-error" role="alert" tabindex="-1" hidden></p>
+      <div class="dialog-actions">
+        <button class="secondary-button" id="cancel-editor" type="button">取消</button>
+        <button class="primary-button" id="save-course" type="submit">保存课程</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="course-delete" aria-labelledby="course-delete-title" aria-describedby="course-delete-description">
+    <div class="detail-header"><h2 id="course-delete-title">删除课程</h2></div>
+    <p class="delete-description" id="course-delete-description"></p>
+    <p class="form-error" id="course-delete-error" role="alert" tabindex="-1" hidden></p>
+    <div class="dialog-actions">
+      <button class="secondary-button" id="cancel-delete" type="button" autofocus>取消</button>
+      <button class="danger-button" id="confirm-delete" type="button">确认删除</button>
+    </div>
   </dialog>
 
   <noscript><p class="wrap">请在浏览器中启用 JavaScript 查看课表。</p></noscript>
 
   <script src="src/data/schedule.js" defer></script>
   <script src="src/schedule-model.js" defer></script>
+  <script src="src/course-store.js" defer></script>
+  <script src="src/course-editor.js" defer></script>
   <script src="src/app.js" defer></script>
 </body>
 </html>

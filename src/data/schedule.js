@@ -22,35 +22,35 @@ const scheduleData = {
   ],
   courses: [
     {
-      name: '数字集成电路设计', group: '1班', teacher: '袁文', room: '实验大楼中405',
+      id: 'digital', name: '数字集成电路设计', group: '1班', teacher: '袁文', room: '实验大楼中405',
       day: 0, start: 3, end: 4, firstWeek: 1, lastWeek: 16, theme: 'digital',
     },
     {
-      name: '模拟集成电路设计', group: '1班', teacher: '张国平', room: '实验大楼中403',
+      id: 'analog', name: '模拟集成电路设计', group: '1班', teacher: '张国平', room: '实验大楼中403',
       day: 0, start: 6, end: 7, firstWeek: 1, lastWeek: 16, theme: 'analog',
     },
     {
-      name: '机器学习', group: '1班', teacher: '刘刚', room: '实验大楼中414',
+      id: 'machine', name: '机器学习', group: '1班', teacher: '刘刚', room: '实验大楼中414',
       day: 1, start: 1, end: 2, firstWeek: 1, lastWeek: 16, theme: 'machine',
     },
     {
-      name: '太赫兹研究前沿', group: '1班', teacher: '饶志明', room: '实验大楼中414',
+      id: 'terahertz', name: '太赫兹研究前沿', group: '1班', teacher: '饶志明', room: '实验大楼中414',
       day: 2, start: 1, end: 2, firstWeek: 1, lastWeek: 16, theme: 'terahertz',
     },
     {
-      name: '数学物理方法', group: '1班', teacher: '李钦亮', room: '实验大楼中223',
+      id: 'math', name: '数学物理方法', group: '1班', teacher: '李钦亮', room: '实验大楼中223',
       day: 3, start: 4, end: 5, firstWeek: 1, lastWeek: 16, theme: 'math',
     },
     {
-      name: '硕士研究生思政课（必修）', group: '16班（专硕）', teacher: '黄铭', room: '惟义楼W7402',
+      id: 'politics', name: '硕士研究生思政课（必修）', group: '16班（专硕）', teacher: '黄铭', room: '惟义楼W7402',
       day: 3, start: 6, end: 7, firstWeek: 1, lastWeek: 16, theme: 'politics',
     },
     {
-      name: '工程英语', group: '3班', teacher: '杨希珍', room: '惟义楼W4502', arranged: true,
+      id: 'english', name: '工程英语', group: '3班', teacher: '杨希珍', room: '惟义楼W4502', arranged: true,
       day: 4, start: 1, end: 2, firstWeek: 1, lastWeek: 16, theme: 'english',
     },
     {
-      name: '工程伦理', group: '1班', teacher: '胡蕾', room: '实验大楼中208',
+      id: 'ethics', name: '工程伦理', group: '1班', teacher: '胡蕾', room: '实验大楼中208',
       day: 4, start: 6, end: 7, firstWeek: 1, lastWeek: 8, theme: 'ethics',
     },
   ],

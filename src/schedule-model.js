@@ -4,8 +4,22 @@ function getCoursesForWeek(courses, week) {
     .sort((a, b) => a.day - b.day || a.start - b.start);
 }
 
-function getCourseTime(periods, course) {
-  return formatTimeRange(periods[course.start - 1][0], periods[course.end - 1][1]);
+function getCourseTime(periods, course, evening = []) {
+  if (isDaytimeRange(periods, course)) {
+    return formatTimeRange(periods[course.start - 1][0], periods[course.end - 1][1]);
+  }
+  const session = findEveningPeriod(evening, course);
+  if (!session) throw new RangeError('该节次组合没有对应的上课时间。');
+  return formatTimeRange(...session.time);
+}
+
+function isDaytimeRange(periods, { start, end }) {
+  return Number.isInteger(start) && Number.isInteger(end)
+    && start >= 1 && start <= end && end <= periods.length;
+}
+
+function findEveningPeriod(evening, { start, end }) {
+  return evening.find(session => session.start === start && session.end === end);
 }
 
 function formatTimeRange(start, end) {
@@ -20,4 +34,47 @@ function formatPeriodRange(start, end = start) {
 function formatWeekRange(firstWeek, lastWeek = firstWeek, { compact = false } = {}) {
   const range = firstWeek === lastWeek ? firstWeek : `${firstWeek}–${lastWeek}`;
   return compact ? `${range}周` : `第 ${range} 周`;
+}
+
+function validateCourse(draft, courses, schedule) {
+  const { id, name, day, start, end, firstWeek, lastWeek } = draft;
+  if (typeof name !== 'string' || !name.trim()) return '请输入课程名称。';
+  if (['group', 'teacher', 'room'].some(field => draft[field] !== undefined && typeof draft[field] !== 'string')) {
+    return '班级、任课教师和上课地点须填写文字。';
+  }
+  if (!Number.isInteger(day) || day < 0 || day >= schedule.weekdays.length) {
+    return '请选择有效的上课星期。';
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start > end) {
+    return '请选择有效的起止节次，结束节次须等于或晚于开始节次。';
+  }
+  if (!isDaytimeRange(schedule.periods, draft) && !findEveningPeriod(schedule.evening, draft)) {
+    return '请选择课表中的白天节次或晚间组合。';
+  }
+  if (!Number.isInteger(firstWeek) || !Number.isInteger(lastWeek)
+      || firstWeek < 1 || lastWeek > schedule.weekCount || firstWeek > lastWeek) {
+    return `请选择第 1–${schedule.weekCount} 周内的有效范围，结束周须等于或晚于开始周。`;
+  }
+
+  const conflict = courses.find(course => (
+    (id == null || course.id !== id)
+    && course.day === day
+    && start <= course.end && course.start <= end
+    && firstWeek <= course.lastWeek && course.firstWeek <= lastWeek
+  ));
+  return conflict ? `上课时间与「${conflict.name}」冲突，请调整节次或周次。` : '';
+}
+
+function groupCoursesByPeriod(courses) {
+  const groups = [];
+  for (const course of [...courses].sort((a, b) => a.start - b.start)) {
+    const previous = groups.at(-1);
+    if (previous && course.start <= previous.end) {
+      previous.end = Math.max(previous.end, course.end);
+      previous.courses.push(course);
+    } else {
+      groups.push({ start: course.start, end: course.end, courses: [course] });
+    }
+  }
+  return groups;
 }
