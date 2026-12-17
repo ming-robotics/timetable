@@ -7,12 +7,13 @@ const browser = createContext();
 const scripts = await Promise.all([
   readFile(new URL('../src/data/schedule.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/schedule-model.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/semester-model.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/course-backup.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/course-store.js', import.meta.url), 'utf8'),
 ]);
 for (const script of scripts) runInContext(script, browser);
-const { scheduleData, COURSE_STORAGE_KEY, createCourseStore } = runInContext(
-  '({ scheduleData, COURSE_STORAGE_KEY, createCourseStore })',
+const { scheduleData, COURSE_STORAGE_KEY, SEMESTER_STORAGE_KEY, createCourseStore } = runInContext(
+  '({ scheduleData, COURSE_STORAGE_KEY, SEMESTER_STORAGE_KEY, createCourseStore })',
   browser,
 );
 
@@ -173,16 +174,19 @@ test('blocked and failed storage operations report an error while retaining save
   assert.throws(() => store.replace([], checkpoint), /无法读取本地课表/);
 });
 
-test('restoring an edited timetable replaces the destination in one write and survives reopening', () => {
+test('restoring an edited timetable and its semester replaces the destination in one write', () => {
   const source = createCourseStore(memoryStorage(), scheduleData);
   const [changed, missing, retained] = source.load();
   source.save({ ...changed, teacher: '备份中的教师' }, changed);
   source.remove(missing);
-  const backup = source.save({ ...newCourse, room: '备份中的教室' });
+  source.save({ ...newCourse, room: '备份中的教室' });
+  source.saveSemester('2026-09-07');
+  const backup = source.loadBackupSnapshot();
   const storage = memoryStorage();
   const target = createCourseStore(storage, scheduleData);
   target.remove(retained);
   target.save({ ...newCourse, id: 'local-target-only' });
+  target.saveSemester('2026-09-14');
 
   const write = storage.setItem;
   let writes = 0;
@@ -193,13 +197,37 @@ test('restoring an edited timetable replaces the destination in one write and su
   const checkpoint = target.prepareRestore();
   assert.equal(checkpoint.courseCount, target.load().length);
   assert.equal(writes, 0);
-  const restored = target.replace(backup, checkpoint);
-  assert.deepEqual(restored, backup);
+  const restored = target.replace(backup.courses, checkpoint, backup.semesterMonday);
+  assert.deepEqual(restored, backup.courses);
   assert.equal(writes, 1);
-  assert.deepEqual(createCourseStore(storage, scheduleData).load(), backup);
+  assert.deepEqual(createCourseStore(storage, scheduleData).loadBackupSnapshot(), backup);
   const state = JSON.parse(storage.getItem(COURSE_STORAGE_KEY));
   assert.deepEqual(state.edits.map(course => course.id), [changed.id, newCourse.id]);
   assert.deepEqual(state.deletedIds, [missing.id]);
+  assert.equal(state.semesterMonday, '2026-09-07');
+});
+
+test('a courses-only restore leaves both the unified and the older semester setting intact', () => {
+  const storage = memoryStorage();
+  storage.setItem(SEMESTER_STORAGE_KEY, '2026-09-07');
+  const store = createCourseStore(storage, scheduleData);
+
+  store.replace([], store.prepareRestore());
+  assert.equal(store.loadSemester(), '2026-09-07');
+  assert.equal(storage.getItem(SEMESTER_STORAGE_KEY), '2026-09-07');
+
+  store.saveSemester('2026-09-14');
+  store.replace([newCourse], store.prepareRestore());
+  assert.equal(store.loadSemester(), '2026-09-14');
+});
+
+test('restoring an explicitly unset semester overrides the older date', () => {
+  const storage = memoryStorage();
+  storage.setItem(SEMESTER_STORAGE_KEY, '2026-09-07');
+  const store = createCourseStore(storage, scheduleData);
+  store.replace([newCourse], store.prepareRestore(), '');
+  assert.equal(createCourseStore(storage, scheduleData).loadSemester(), '');
+  assert.equal(storage.getItem(SEMESTER_STORAGE_KEY), '2026-09-07');
 });
 
 test('restoring an empty backup persists an empty timetable', () => {
@@ -223,10 +251,30 @@ test('restoration rejects an outdated preview after a concurrent edit', () => {
   assert.deepEqual(store.load(), afterEdit);
 });
 
+test('a semester change after preview invalidates the checkpoint', () => {
+  const storage = memoryStorage();
+  storage.setItem(SEMESTER_STORAGE_KEY, '2026-09-07');
+  const store = createCourseStore(storage, scheduleData);
+  const legacyPreview = store.prepareRestore();
+  storage.setItem(SEMESTER_STORAGE_KEY, '2026-09-14');
+  assert.throws(() => store.replace([], legacyPreview, '2026-11-30'), /本地课表已变更/);
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), null);
+  assert.equal(store.loadSemester(), '2026-09-14');
+
+  const preview = store.prepareRestore();
+  createCourseStore(storage, scheduleData).saveSemester('2026-09-21');
+  const saved = storage.getItem(COURSE_STORAGE_KEY);
+  assert.throws(() => store.replace([], preview, '2026-11-30'), /本地课表已变更/);
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
+  assert.equal(store.loadSemester(), '2026-09-21');
+});
+
 test('a confirmed restore can replace malformed or unsupported local data', () => {
-  for (const invalid of ['{', JSON.stringify({ version: 2, edits: [], deletedIds: [] })]) {
+  const unsupported = JSON.stringify({ version: 2, edits: [], deletedIds: [], semesterMonday: '2026-09-14' });
+  for (const [invalid, date] of [['{', '2026-09-07'], [unsupported, '2026-09-14']]) {
     const storage = memoryStorage();
     storage.setItem(COURSE_STORAGE_KEY, invalid);
+    storage.setItem(SEMESTER_STORAGE_KEY, '2026-09-07');
     const store = createCourseStore(storage, scheduleData);
     const checkpoint = store.prepareRestore();
     assert.equal(checkpoint.courseCount, null);
@@ -242,6 +290,7 @@ test('a confirmed restore can replace malformed or unsupported local data', () =
     assert.equal(restored.length, 1);
     assert.equal(restored[0].name, newCourse.name);
     assert.deepEqual(createCourseStore(storage, scheduleData).load(), restored);
+    assert.equal(store.loadSemester(), date);
   }
 });
 
@@ -259,12 +308,15 @@ test('invalid backups or failed writes leave the existing timetable intact', () 
   const storage = memoryStorage();
   const store = createCourseStore(storage, scheduleData);
   const current = store.save(newCourse);
+  store.saveSemester('2026-09-07');
   const saved = storage.getItem(COURSE_STORAGE_KEY);
   const checkpoint = store.prepareRestore();
   assert.throws(() => store.replace([current[0], current[0]], checkpoint));
+  assert.throws(() => store.replace(current, checkpoint, '2026-09-08'), /周一/);
   assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
   storage.setItem = () => { throw new Error('quota'); };
-  assert.throws(() => store.replace([], checkpoint), /无法保存到本地/);
+  assert.throws(() => store.replace([], checkpoint, '2026-09-14'), /无法保存到本地/);
   assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
   assert.deepEqual(store.load(), current);
+  assert.equal(store.loadSemester(), '2026-09-07');
 });

@@ -1,4 +1,4 @@
-function setupCourseEditor({ schedule, store, getWeek, withCourseWrite, onChange }) {
+function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onChange }) {
   const byId = id => document.getElementById(id);
   const detail = byId('course-detail');
   const editor = byId('course-editor');
@@ -60,7 +60,7 @@ function setupCourseEditor({ schedule, store, getWeek, withCourseWrite, onChange
 
     let courses;
     try {
-      courses = await withCourseWrite(action);
+      courses = await withTimetableWrite(action);
     } catch (error) {
       errorOutput.textContent = error.message;
       errorOutput.hidden = false;

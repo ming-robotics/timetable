@@ -1,4 +1,5 @@
 const COURSE_STORAGE_KEY = 'jxnu-timetable:courses';
+const SEMESTER_STORAGE_KEY = 'jxnu-timetable:semester';
 
 function createCourseStore(storage, schedule) {
   const version = 1;
@@ -8,27 +9,29 @@ function createCourseStore(storage, schedule) {
 
   class InvalidCourseStateError extends Error {}
 
-  function readStorage() {
+  function readStorage(key = COURSE_STORAGE_KEY) {
     try {
-      return storage.getItem(COURSE_STORAGE_KEY);
+      return storage.getItem(key);
     } catch {
-      throw new Error('无法读取本地课表，请检查浏览器的本地存储设置。');
+      const label = key === SEMESTER_STORAGE_KEY ? '学期设置' : '本地课表';
+      throw new Error(`无法读取${label}，请检查浏览器的本地存储设置。`);
+    }
+  }
+
+  function parseStoredRecord(raw) {
+    if (raw === null) return { version, edits: [], deletedIds: [] };
+    try {
+      return JSON.parse(raw);
+    } catch {
+      throw new InvalidCourseStateError(invalidData);
     }
   }
 
   function parseState(raw) {
-    if (raw === null) return { version, edits: [], deletedIds: [] };
-
-    let state;
-    try {
-      state = JSON.parse(raw);
-    } catch {
-      throw new InvalidCourseStateError(invalidData);
-    }
-
+    const state = parseStoredRecord(raw);
     if (!state || typeof state.version !== 'number') throw new InvalidCourseStateError(invalidData);
     if (state.version !== version) throw new InvalidCourseStateError('本地课表数据版本暂不受支持，原有数据已保留。');
-    const { edits, deletedIds } = state;
+    const { edits, deletedIds, semesterMonday } = state;
     if (!Array.isArray(edits) || !Array.isArray(deletedIds) || !deletedIds.every(isCourseId)) {
       throw new InvalidCourseStateError(invalidData);
     }
@@ -42,11 +45,34 @@ function createCourseStore(storage, schedule) {
       occupiedIds.add(course.id);
     }
 
-    return { version, edits: edits.map(normalizeCourse), deletedIds };
+    return { version, edits: edits.map(normalizeCourse), deletedIds, semesterMonday };
   }
 
   function readState() {
     return parseState(readStorage());
+  }
+
+  function embeddedSemester(raw) {
+    try {
+      return parseStoredRecord(raw)?.semesterMonday;
+    } catch (error) {
+      if (!(error instanceof InvalidCourseStateError)) throw error;
+      return undefined;
+    }
+  }
+
+  function resolveSemester(semesterMonday) {
+    const value = semesterMonday === undefined ? readStorage(SEMESTER_STORAGE_KEY) ?? '' : semesterMonday;
+    if (value !== '' && !isSemesterMonday(value)) {
+      throw new Error('本地学期设置中的日期无效，请重新设置第 1 周的周一日期。');
+    }
+    return value;
+  }
+
+  function requireSemesterMonday(value) {
+    if (value !== '' && !isSemesterMonday(value)) {
+      throw new Error('请选择第 1 周的周一日期。');
+    }
   }
 
   function mergeCourses({ edits, deletedIds }) {
@@ -56,11 +82,11 @@ function createCourseStore(storage, schedule) {
     return Array.from(courses.values(), course => ({ ...course }));
   }
 
-  function writeState(state) {
+  function writeState(state, operation = '保存到本地') {
     try {
       storage.setItem(COURSE_STORAGE_KEY, JSON.stringify(state));
     } catch {
-      throw new Error('无法保存到本地，请检查浏览器的本地存储设置或可用空间。');
+      throw new Error(`无法${operation}，请检查浏览器的本地存储设置或可用空间。`);
     }
     return mergeCourses(state);
   }
@@ -79,6 +105,23 @@ function createCourseStore(storage, schedule) {
   return {
     load() {
       return mergeCourses(readState());
+    },
+
+    loadSemester() {
+      return resolveSemester(embeddedSemester(readStorage()));
+    },
+
+    saveSemester(semesterMonday) {
+      requireSemesterMonday(semesterMonday);
+      const state = readState();
+      state.semesterMonday = semesterMonday;
+      writeState(state, '保存学期设置');
+      return semesterMonday;
+    },
+
+    loadBackupSnapshot() {
+      const state = readState();
+      return { courses: mergeCourses(state), semesterMonday: resolveSemester(state.semesterMonday) };
     },
 
     save(course, expectedCourse = null) {
@@ -112,6 +155,7 @@ function createCourseStore(storage, schedule) {
 
     prepareRestore() {
       const raw = readStorage();
+      const legacySemester = readStorage(SEMESTER_STORAGE_KEY);
       let courseCount = null;
       try {
         courseCount = mergeCourses(parseState(raw)).length;
@@ -119,17 +163,23 @@ function createCourseStore(storage, schedule) {
         if (!(error instanceof InvalidCourseStateError)) throw error;
       }
       const checkpoint = Object.freeze({ courseCount });
-      restoreCheckpoints.set(checkpoint, raw);
+      restoreCheckpoints.set(checkpoint, { raw, legacySemester });
       return checkpoint;
     },
 
-    replace(replacement, checkpoint) {
+    replace(replacement, checkpoint, semesterMonday) {
       validateCourseSnapshot(replacement, schedule);
+      if (semesterMonday !== undefined) requireSemesterMonday(semesterMonday);
       const raw = readStorage();
+      let existingSemester;
       if (checkpoint === undefined) {
-        parseState(raw);
-      } else if (!restoreCheckpoints.has(checkpoint) || restoreCheckpoints.get(checkpoint) !== raw) {
-        throw new Error('本地课表已变更，请重新选择备份文件后再恢复。');
+        existingSemester = parseState(raw).semesterMonday;
+      } else {
+        const expected = restoreCheckpoints.get(checkpoint);
+        if (!expected || expected.raw !== raw || expected.legacySemester !== readStorage(SEMESTER_STORAGE_KEY)) {
+          throw new Error('本地课表已变更，请重新选择备份文件后再恢复。');
+        }
+        existingSemester = embeddedSemester(raw);
       }
       const courses = replacement.map(normalizeCourse);
       const restoredIds = new Set(courses.map(course => course.id));
@@ -137,6 +187,7 @@ function createCourseStore(storage, schedule) {
         version,
         edits: courses.filter(course => !sameCourse(course, defaults.get(course.id))),
         deletedIds: [...defaults.keys()].filter(id => !restoredIds.has(id)),
+        semesterMonday: semesterMonday === undefined ? existingSemester : semesterMonday,
       });
     },
   };

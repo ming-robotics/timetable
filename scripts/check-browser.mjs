@@ -194,10 +194,60 @@ async function downloadBackup({ call, events }, click, directory) {
   }
 }
 
+async function freezeCampusDate({ call }) {
+  // Thursday at the university is still Wednesday in the emulated browser time zone.
+  await call('Emulation.setTimezoneOverride', { timezoneId: 'America/Los_Angeles' });
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const NativeDate = Date;
+      const fixedNow = NativeDate.parse('2026-12-16T17:05:00Z');
+      globalThis.Date = new Proxy(NativeDate, {
+        apply: () => new NativeDate(fixedNow).toString(),
+        construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedNow], newTarget),
+        get: (target, key) => key === 'now' ? () => fixedNow : Reflect.get(target, key),
+      });
+    })();`,
+  });
+}
+
+function semesterControls({ evaluate }, { click, isOpen }) {
+  const selectedWeek = () => evaluate(() => Number(document.querySelector('#week-picker').value));
+  const savedDate = () => evaluate(() => document.querySelector('#semester-start').value);
+  const highlightedCourses = () => evaluate(() => [...document.querySelectorAll('.course-today .course-title')]
+    .filter(node => node.getClientRects().length).map(node => node.textContent).sort());
+
+  async function openSettings() {
+    if (!await isOpen('#semester-dialog')) await click('#semester-settings');
+    assert(await isOpen('#semester-dialog'));
+  }
+
+  async function saveStart(date) {
+    await openSettings();
+    await evaluate(date => {
+      const input = document.querySelector('#semester-start');
+      input.value = date;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, date);
+    await click('#save-semester');
+  }
+
+  async function waitForWeek(week) {
+    await waitFor(async () => await selectedWeek() === week, `课表未切换到预期的周次 ${week}。`);
+  }
+
+  return { selectedWeek, savedDate, highlightedCourses, openSettings, saveStart, waitForWeek };
+}
+
+const migrationMonday = '2026-10-19';
+const thursdayCourses = ['数学物理方法', '硕士研究生思政课（必修）'].sort();
+
 async function checkCourseEditing(protocol, url, directory) {
   const { evaluate } = protocol;
-  const { click, text, visibleCourses, isOpen, reload, viewport, openCourse, verifyPage } =
-    await preparePage(protocol, url, 1440, 900);
+  await freezeCampusDate(protocol);
+  const page = await preparePage(protocol, url, 1440, 900);
+  const { click, text, visibleCourses, isOpen, reload, viewport, openCourse, verifyPage } = page;
+  const { waitForWeek } = semesterControls(protocol, page);
   const saved = () => waitFor(async () => !await isOpen('#course-editor'), '保存后编辑表单应自动关闭。');
 
   async function selectWeek(week) {
@@ -299,6 +349,9 @@ async function checkCourseEditing(protocol, url, directory) {
   assert.equal((await visibleCourses()).length, 8);
   assert(!(await visibleCourses()).includes(deletedName));
 
+  await evaluate(date => localStorage.setItem('jxnu-timetable:semester', date), migrationMonday);
+  await reload();
+  await waitForWeek(9);
   await selectWeek(16);
   assert(!(await visibleCourses()).includes(editedName));
   await click('#backup-courses');
@@ -306,7 +359,8 @@ async function checkCourseEditing(protocol, url, directory) {
   const backupFile = await downloadBackup(protocol, click, directory);
   const backup = JSON.parse(await readFile(backupFile, 'utf8'));
   assert.equal(backup.format, 'jxnu-timetable-backup');
-  assert.equal(backup.version, 1);
+  assert.equal(backup.version, 2);
+  assert.equal(backup.semesterMonday, migrationMonday);
   assert.equal(backup.courses.length, 8);
   assert(backup.courses.some(course => course.name === editedName && course.teacher === '更新教师'));
   assert(backup.courses.some(course => course.name === '机器学习' && course.room === '本地修改教室'));
@@ -318,16 +372,23 @@ async function checkCourseEditing(protocol, url, directory) {
   await click('#confirm-delete');
   await waitFor(async () => !(await visibleCourses()).includes(editedName), '确认后应删除课程。');
   await reload();
+  await waitForWeek(9);
+  await selectWeek(0);
   assert.equal((await visibleCourses()).length, 7);
   assert(!(await visibleCourses()).includes(editedName));
   verifyPage();
-  return { backupFile, editedName, deletedName };
+  return { backupFile, backup, editedName, deletedName };
 }
 
-async function checkCourseRestoration(protocol, url, { backupFile, editedName, deletedName }, invalidFile) {
+async function checkCourseRestoration(protocol, url, files, { editedName, deletedName, legacyRoom }) {
   const { call, evaluate } = protocol;
-  const { click, text, visibleCourses, isOpen, isVisible, reload, openCourse, verifyPage } =
-    await preparePage(protocol, url, 1440, 900);
+  await freezeCampusDate(protocol);
+  const page = await preparePage(protocol, url, 1440, 900);
+  const { click, text, visibleCourses, isOpen, isVisible, reload, openCourse, verifyPage } = page;
+  const { selectedWeek, savedDate, highlightedCourses, openSettings, saveStart, waitForWeek } =
+    semesterControls(protocol, page);
+  const storageKey = 'jxnu-timetable:courses';
+  const storedData = () => evaluate(key => localStorage.getItem(key), storageKey);
 
   async function selectBackup(file) {
     const { root } = await call('DOM.getDocument');
@@ -341,104 +402,110 @@ async function checkCourseRestoration(protocol, url, { backupFile, editedName, d
     assert.equal(names.length, 8);
     assert(names.includes(deletedName));
     assert(!names.includes(editedName));
+    assert.equal(await selectedWeek(), 0);
+    assert.deepEqual(await highlightedCourses(), []);
   }
 
-  async function assertRestoredCourses() {
-    await reload();
-    assert.equal((await visibleCourses()).length, 8);
-    assert(!(await visibleCourses()).includes(deletedName));
+  async function assertRestoredCourses(room = '本地修改教室') {
+    const names = await visibleCourses();
+    assert(names.includes(editedName));
+    assert(!names.includes(deletedName));
     await openCourse(editedName);
     assert.match(await text('#detail-time'), /星期二.*19:00–21:20/);
     assert.equal(await text('#detail-teacher'), '更新教师');
     await openCourse('机器学习');
-    assert.equal(await text('#detail-room'), '本地修改教室');
+    assert.equal(await text('#detail-room'), room);
+    await click('#course-detail .close-button');
+  }
+
+  async function assertRestoredSemester(date, week) {
+    await waitForWeek(week);
+    assert.deepEqual(await highlightedCourses(), week ? thursdayCourses : []);
+    await openSettings();
+    assert.equal(await savedDate(), date);
+    await click('#close-semester');
+  }
+
+  async function openBackup(file) {
+    await click('#backup-courses');
+    assert(await isOpen('#course-backup-dialog'));
+    await selectBackup(file);
+    await waitFor(() => isVisible('#backup-review'), '有效备份应显示恢复确认。');
+  }
+
+  async function confirmRestore() {
+    await click('#confirm-restore');
+    await waitFor(async () => !await isOpen('#course-backup-dialog'), '确认后应完成备份恢复。');
   }
 
   await assertOriginalCourses();
   await click('#backup-courses');
   assert(await isOpen('#course-backup-dialog'));
-  await selectBackup(invalidFile);
+  await selectBackup(files.invalidFile);
   await waitFor(() => isVisible('#backup-error'), '导入无效 JSON 时应提示错误。');
   assert(!(await isVisible('#backup-review')));
   await assertOriginalCourses();
 
-  await selectBackup(backupFile);
+  await selectBackup(files.backupFile);
   await waitFor(() => isVisible('#backup-review'), '导入有效备份后应先展示恢复确认。');
   assert.match(await text('#backup-review'), /8\s*门/);
+  assert.match(await text('#backup-review'), new RegExp(migrationMonday));
   await assertOriginalCourses();
+  assert.equal(await storedData(), null);
   await click('#cancel-restore');
   assert(!(await isVisible('#backup-review')));
   await assertOriginalCourses();
 
   await reload();
   await assertOriginalCourses();
-  await click('#backup-courses');
-  await selectBackup(backupFile);
-  await waitFor(() => isVisible('#backup-review'), '取消后应能再次选择同一备份。');
-  await click('#confirm-restore');
-  await waitFor(async () => (await visibleCourses()).includes(editedName), '确认后应恢复备份中的课程。');
+  await openBackup(files.backupFile);
+  await confirmRestore();
+  await assertRestoredSemester(migrationMonday, 9);
+  await reload();
+  await assertRestoredSemester(migrationMonday, 9);
   await assertRestoredCourses();
 
   const malformedStorage = '{ local data is unreadable';
-  const storageKey = 'jxnu-timetable:courses';
   await evaluate((key, value) => localStorage.setItem(key, value), storageKey, malformedStorage);
   await reload();
   await assertOriginalCourses();
-  await click('#backup-courses');
-  await selectBackup(backupFile);
-  await waitFor(() => isVisible('#backup-review'), '本地存储损坏时也应显示备份恢复确认。');
+  await openBackup(files.backupFile);
   assert.match(await text('#backup-review'), /无法读取|无法解析/);
-  assert.equal(await evaluate(key => localStorage.getItem(key), storageKey), malformedStorage);
+  assert.equal(await storedData(), malformedStorage);
   await assertOriginalCourses();
-  await click('#confirm-restore');
-  await waitFor(async () => (await visibleCourses()).includes(editedName), '确认后应使用备份修复本地课表。');
+  await confirmRestore();
+  await reload();
+  await assertRestoredSemester(migrationMonday, 9);
+  await assertRestoredCourses();
+
+  const targetMonday = '2026-10-12';
+  await saveStart(targetMonday);
+  await waitForWeek(10);
+  const beforeLegacy = await storedData();
+  await openBackup(files.legacyFile);
+  assert.match(await text('#backup-review'), /保留[^。]*学期|学期[^。]*保留/);
+  assert.equal(await storedData(), beforeLegacy);
+  await confirmRestore();
+  await assertRestoredSemester(targetMonday, 10);
+  await reload();
+  await assertRestoredSemester(targetMonday, 10);
+  await assertRestoredCourses(legacyRoom);
+
+  await openBackup(files.clearFile);
+  await confirmRestore();
+  await assertRestoredSemester('', 0);
+  await reload();
+  await assertRestoredSemester('', 0);
   await assertRestoredCourses();
   verifyPage();
 }
 
 async function checkSemesterSettings(protocol, url) {
-  const { call, evaluate } = protocol;
-  // This instant is already Thursday at the university, but still Wednesday in the browser's zone.
-  await call('Emulation.setTimezoneOverride', { timezoneId: 'America/Los_Angeles' });
-  await call('Page.addScriptToEvaluateOnNewDocument', {
-    source: `(() => {
-      const NativeDate = Date;
-      const fixedNow = NativeDate.parse('2026-12-16T17:05:00Z');
-      globalThis.Date = new Proxy(NativeDate, {
-        apply: () => new NativeDate(fixedNow).toString(),
-        construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedNow], newTarget),
-        get: (target, key) => key === 'now' ? () => fixedNow : Reflect.get(target, key),
-      });
-    })();`,
-  });
-  const { click, text, isOpen, isVisible, reload, viewport, verifyPage } =
-    await preparePage(protocol, url, 1440, 900);
-
-  const selectedWeek = () => evaluate(() => Number(document.querySelector('#week-picker').value));
-  const savedDate = () => evaluate(() => document.querySelector('#semester-start').value);
-  const highlightedCourses = () => evaluate(() => [...document.querySelectorAll('.course-today .course-title')]
-    .filter(node => node.getClientRects().length).map(node => node.textContent).sort());
-  const thursdayCourses = ['数学物理方法', '硕士研究生思政课（必修）'].sort();
-
-  async function openSettings() {
-    if (!await isOpen('#semester-dialog')) await click('#semester-settings');
-    assert(await isOpen('#semester-dialog'));
-  }
-
-  async function saveStart(date) {
-    await openSettings();
-    await evaluate(date => {
-      const input = document.querySelector('#semester-start');
-      input.value = date;
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    }, date);
-    await click('#save-semester');
-  }
-
-  async function waitForWeek(week) {
-    await waitFor(async () => await selectedWeek() === week, `课表未切换到预期的周次 ${week}。`);
-  }
+  await freezeCampusDate(protocol);
+  const page = await preparePage(protocol, url, 1440, 900);
+  const { click, text, isOpen, isVisible, reload, viewport, verifyPage } = page;
+  const { selectedWeek, savedDate, highlightedCourses, openSettings, saveStart, waitForWeek } =
+    semesterControls(protocol, page);
 
   assert.equal(await selectedWeek(), 0);
   assert.deepEqual(await highlightedCourses(), []);
@@ -505,13 +572,28 @@ for (const entry of entries) {
   const directory = await mkdtemp(join(temporaryRoot, 'schedule-backup-'));
   assert.equal(dirname(resolve(directory)), temporaryRoot);
   try {
-    const backup = await withChrome(chrome, protocol => checkCourseEditing(protocol, url, directory));
+    const { backupFile, backup, editedName, deletedName } =
+      await withChrome(chrome, protocol => checkCourseEditing(protocol, url, directory));
     const invalidFile = join(directory, 'invalid.json');
-    await writeFile(invalidFile, '{ invalid', 'utf8');
-    await withChrome(chrome, protocol => checkCourseRestoration(protocol, url, backup, invalidFile));
+    const legacyFile = join(directory, 'course-only-v1.json');
+    const clearFile = join(directory, 'no-semester-v2.json');
+    const legacyRoom = '旧版备份里的教室';
+    const legacy = {
+      format: backup.format,
+      version: 1,
+      exportedAt: backup.exportedAt,
+      courses: backup.courses.map(course => course.name === '机器学习' ? { ...course, room: legacyRoom } : course),
+    };
+    await Promise.all([
+      writeFile(invalidFile, '{ invalid', 'utf8'),
+      writeFile(legacyFile, JSON.stringify(legacy), 'utf8'),
+      writeFile(clearFile, JSON.stringify({ ...backup, semesterMonday: null }), 'utf8'),
+    ]);
+    await withChrome(chrome, protocol => checkCourseRestoration(protocol, url,
+      { backupFile, invalidFile, legacyFile, clearFile }, { editedName, deletedName, legacyRoom }));
     await withChrome(chrome, protocol => checkSemesterSettings(protocol, url));
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log(`已验证课程编辑、JSON 备份恢复、学期设置和刷新保留（${entry}）`);
+  console.log(`已验证课程编辑、学期设置、新旧版备份恢复和刷新保留（${entry}）`);
 }

@@ -1,5 +1,5 @@
 const COURSE_BACKUP_FORMAT = 'jxnu-timetable-backup';
-const COURSE_BACKUP_VERSION = 1;
+const COURSE_BACKUP_VERSION = 2;
 
 function validateCourseSnapshot(courses, schedule) {
   if (!Array.isArray(courses)) throw new Error('备份中的课程列表无效。');
@@ -19,13 +19,17 @@ function validateCourseSnapshot(courses, schedule) {
   }
 }
 
-function createCourseBackup(courses, schedule, exportedAt = new Date()) {
+function createCourseBackup({ courses, semesterMonday }, schedule, exportedAt = new Date()) {
   validateCourseSnapshot(courses, schedule);
+  if (semesterMonday !== '' && !isSemesterMonday(semesterMonday)) {
+    throw new Error('备份中的第 1 周日期须为有效的周一。');
+  }
   return JSON.stringify({
     format: COURSE_BACKUP_FORMAT,
     version: COURSE_BACKUP_VERSION,
     exportedAt: exportedAt.toISOString(),
     courses: courses.map(normalizeCourse),
+    semesterMonday: semesterMonday || null,
   }, null, 2);
 }
 
@@ -37,12 +41,21 @@ function parseCourseBackup(json, schedule) {
     throw new Error('所选文件不是有效的 JSON。');
   }
   if (!backup || backup.format !== COURSE_BACKUP_FORMAT) throw new Error('所选文件不是本课表的 JSON 备份。');
-  if (backup.version !== COURSE_BACKUP_VERSION) throw new Error('暂不支持该课表备份版本。');
+  if (backup.version !== 1 && backup.version !== COURSE_BACKUP_VERSION) {
+    throw new Error('暂不支持该课表备份版本。');
+  }
   if (typeof backup.exportedAt !== 'string') throw new Error('备份缺少有效的导出时间。');
   const exportedAt = new Date(backup.exportedAt);
   if (!Number.isFinite(exportedAt.getTime()) || exportedAt.toISOString() !== backup.exportedAt) {
     throw new Error('备份缺少有效的导出时间。');
   }
   validateCourseSnapshot(backup.courses, schedule);
-  return backup.courses.map(normalizeCourse);
+  let semesterMonday;
+  if (backup.version === COURSE_BACKUP_VERSION) {
+    if (backup.semesterMonday !== null && !isSemesterMonday(backup.semesterMonday)) {
+      throw new Error('备份中的第 1 周日期须为有效的周一。');
+    }
+    semesterMonday = backup.semesterMonday ?? '';
+  }
+  return { courses: backup.courses.map(normalizeCourse), semesterMonday };
 }

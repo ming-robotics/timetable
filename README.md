@@ -8,7 +8,7 @@
 2. 学期内打开课表会按北京时间定位当前教学周。当天开课的课程卡片会标出「今天」。切换到具体教学周时，星期标题会显示对应日期。
 3. 用周次下拉框或箭头查看其他周次，再点「回到本周」返回。刷新或重新打开后会重新定位当前周。
 
-尚未设置日期、开学前或学期结束后，打开时显示「全部周次」。需要重设时可在弹窗中修改日期，也可选择「清除设置」。换浏览器或电脑时，在目标网页的「学期设置」填写同一个日期，课程可以通过下方的 JSON 备份迁移。
+尚未设置日期、开学前或学期结束后，打开时显示「全部周次」。需要重设时可在弹窗中修改日期，也可选择「清除设置」。换浏览器或电脑时，可通过 JSON 备份一起迁移课程和学期日期。
 
 ## 在网页上编辑课程
 
@@ -20,9 +20,11 @@
 
 ## 备份和恢复
 
-1. 在原浏览器打开课表，点击右上角「备份与恢复」中的「下载 JSON」。备份包含所有周次的当前课程，保留编辑、新增和删除后的结果。
+1. 在原浏览器打开课表，点击右上角「备份与恢复」中的「下载 JSON」。新版备份包含全部周次的课程和第 1 周的周一日期，保留编辑、新增和删除后的结果。
 2. 把 JSON 文件带到目标电脑或浏览器。打开新版课表，在「备份与恢复」中选择文件。
-3. 核对文件名和课程数，再点击「确认恢复」。恢复会替换目标浏览器中的全部课程，刷新后仍会保留。文件校验失败或在预览时取消，都会保留当前课表。
+3. 核对文件名、课程数和学期日期的处理提示，再点击「确认恢复」。课程和学期设置会一起保存，刷新后仍会保留。文件校验失败或在预览时取消，都会保留当前课表。
+
+只包含课程的旧版备份仍可导入，目标浏览器现有的学期设置会保留。新版备份如果记录为「未设置」，确认恢复时会清除目标浏览器的学期日期。
 
 源码版和单文件版都可以导出和导入。单文件网页包含项目里的原始课表，迁移编辑记录时请同时带上导出的 JSON。课程的星期、节次和开课周会随备份保存，节次对应的时刻按目标网页中的节次表显示。
 
@@ -37,7 +39,7 @@ node scripts/build.mjs
 
 构建结果为独立的 `dist/index.html`。`dist/` 由 Git 忽略。
 
-可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、JSON 下载和恢复，并用固定时钟验证学期边界、跨时区周次定位、当天高亮、手动切换及刷新。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
+可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、跨浏览器配置恢复新版 JSON、导入旧版备份时保留原日期，以及学期边界、跨时区周次定位和刷新。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
 
 ```sh
 node scripts/check-browser.mjs index.html dist/index.html
@@ -46,9 +48,9 @@ node scripts/check-browser.mjs index.html dist/index.html
 ## 维护课表
 
 - [`src/data/schedule.js`](src/data/schedule.js) 集中存放原始课程、节次时间、原始学分和默认学期周数。课程 `id` 要唯一，同一门原始课程调整时间时应保留其 ID。`day` 从 0 开始，对应 `weekdays` 的位置。`start` 和 `end` 是从 1 开始的节次，`firstWeek` 和 `lastWeek` 是从 1 开始的教学周，两种范围均包含首尾。
-- [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算及冲突校验。[`src/course-store.js`](src/course-store.js) 使用 `jxnu-timetable:courses` 保存带版本的修改和删除记录。恢复时会检查本地数据自预览以来是否有变化，再一次性写入结果。
-- [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-store.js`](src/semester-store.js) 在 `jxnu-timetable:semester` 保存 `YYYY-MM-DD` 日期，由 [`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
-- [`src/course-backup.js`](src/course-backup.js) 负责校验和转换版本化的 JSON 备份，格式标识为 `jxnu-timetable-backup`，当前版本为 `1`。备份保存完整课程快照，浏览器存储保存相对于原始课程的改动。变更任一格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
+- [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算及冲突校验。[`src/course-store.js`](src/course-store.js) 在 `jxnu-timetable:courses` 保存相对于原始课程的改动与学期日期，已有的 `jxnu-timetable:semester` 日期仍可作为兼容来源。恢复会检查本地数据自预览以来是否有变化，再用一次本地存储写入提交课程和日期。
+- [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
+- [`src/course-backup.js`](src/course-backup.js) 校验和转换 `jxnu-timetable-backup` 格式。JSON 版本 `2` 保存完整课程快照和 `semesterMonday`，其值为 `YYYY-MM-DD` 格式的周一日期，或表示未设置的 `null`。读取版本 `1` 时只恢复课程。变更格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
 - [`index.html`](index.html) 提供页面结构，[`src/styles/schedule.css`](src/styles/schedule.css) 定义桌面、手机和打印样式，[`src/app.js`](src/app.js) 渲染课表。[`src/course-editor.js`](src/course-editor.js) 管理课程编辑，[`src/backup-dialog.js`](src/backup-dialog.js) 处理文件选择、下载和恢复确认。新增资源时，应按依赖顺序加入网页和 [`scripts/build.mjs`](scripts/build.mjs) 的资源清单。
 - 更新排课时，按新资料同步更新 `test/` 中的课程和节次预期。修改后运行测试并重新构建，核对桌面与手机的排课、备份迁移和打印预览。
 

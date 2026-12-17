@@ -1,4 +1,4 @@
-function setupBackupDialog({ store, schedule, withCourseWrite, onRestore }) {
+function setupBackupDialog({ store, schedule, withTimetableWrite, onRestore }) {
   const byId = id => document.getElementById(id);
   const dialog = byId('course-backup-dialog');
   const input = byId('import-courses');
@@ -31,7 +31,7 @@ function setupBackupDialog({ store, schedule, withCourseWrite, onRestore }) {
     showFeedback(status, '');
     try {
       const exportedAt = new Date();
-      const json = createCourseBackup(store.load(), schedule, exportedAt);
+      const json = createCourseBackup(store.loadBackupSnapshot(), schedule, exportedAt);
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
@@ -63,14 +63,20 @@ function setupBackupDialog({ store, schedule, withCourseWrite, onRestore }) {
       if (file.size > 5 * 1024 * 1024) throw new Error('备份文件超过 5 MB，请选择课表导出的 JSON 文件。');
       const json = await file.text().catch(() => { throw new Error('无法读取备份文件，请重新选择。'); });
       if (!dialog.open || sequence !== readSequence) return;
-      const replacement = parseCourseBackup(json, schedule);
+      const backup = parseCourseBackup(json, schedule);
       const checkpoint = store.prepareRestore();
-      pendingBackup = { replacement, checkpoint };
+      pendingBackup = { backup, checkpoint };
       const current = checkpoint.courseCount === null
         ? '本地课表无法读取。确认后将用备份替换现有本地数据。'
         : `恢复后将替换当前的 ${checkpoint.courseCount} 门课程。`;
-      const effect = replacement.length === 0 ? '恢复后的课表为空。' : '';
-      summary.textContent = `「${file.name}」包含 ${replacement.length} 门课程。${current}${effect}`;
+      const effect = backup.courses.length === 0 ? '恢复后的课表为空。' : '';
+      let semesterEffect = '此备份仅包含课程，将保留当前学期设置。';
+      if (backup.semesterMonday === '') {
+        semesterEffect = '备份中的学期日期未设置，恢复时将清除当前学期日期。';
+      } else if (backup.semesterMonday !== undefined) {
+        semesterEffect = `恢复后，第 1 周的周一为 ${backup.semesterMonday}。`;
+      }
+      summary.textContent = `「${file.name}」包含 ${backup.courses.length} 门课程。${current}${effect}${semesterEffect}`;
       review.hidden = false;
       summary.focus();
     } catch (error) {
@@ -80,7 +86,7 @@ function setupBackupDialog({ store, schedule, withCourseWrite, onRestore }) {
 
   async function restoreBackup() {
     if (!pendingBackup || dialog.hasAttribute('aria-busy')) return;
-    const { replacement, checkpoint } = pendingBackup;
+    const { backup, checkpoint } = pendingBackup;
     const buttons = dialog.querySelectorAll('button');
     dialog.setAttribute('aria-busy', 'true');
     buttons.forEach(button => { button.disabled = true; });
@@ -89,7 +95,7 @@ function setupBackupDialog({ store, schedule, withCourseWrite, onRestore }) {
 
     let restored;
     try {
-      restored = await withCourseWrite(() => store.replace(replacement, checkpoint));
+      restored = await withTimetableWrite(() => store.replace(backup.courses, checkpoint, backup.semesterMonday));
     } catch (error) {
       showError(error);
       return;

@@ -1,4 +1,4 @@
-function setupSemesterDialog({ store, onChange }) {
+function setupSemesterDialog({ store, withTimetableWrite, onChange }) {
   const byId = id => document.getElementById(id);
   const dialog = byId('semester-dialog');
   const form = byId('semester-form');
@@ -11,14 +11,21 @@ function setupSemesterDialog({ store, onChange }) {
     errorOutput.hidden = !message;
   }
 
-  function save(value) {
+  async function save(value) {
+    if (dialog.hasAttribute('aria-busy')) return;
+    dialog.setAttribute('aria-busy', 'true');
+    const enabledButtons = dialog.querySelectorAll('button:not(:disabled)');
+    enabledButtons.forEach(button => { button.disabled = true; });
     let saved;
     try {
-      saved = store.save(value);
+      saved = await withTimetableWrite(() => store.saveSemester(value));
     } catch (error) {
       showError(error.message);
       errorOutput.focus();
       return;
+    } finally {
+      enabledButtons.forEach(button => { button.disabled = false; });
+      dialog.removeAttribute('aria-busy');
     }
     dialog.close();
     onChange(saved);
@@ -29,7 +36,7 @@ function setupSemesterDialog({ store, onChange }) {
     date.value = '';
     clear.disabled = false;
     try {
-      date.value = store.load();
+      date.value = store.loadSemester();
       clear.disabled = !date.value;
     } catch (error) {
       showError(error.message);
@@ -37,6 +44,9 @@ function setupSemesterDialog({ store, onChange }) {
     dialog.showModal();
   });
   byId('close-semester').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', event => {
+    if (dialog.hasAttribute('aria-busy')) event.preventDefault();
+  });
   date.addEventListener('input', () => showError(''));
   form.addEventListener('submit', event => {
     event.preventDefault();

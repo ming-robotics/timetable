@@ -14,10 +14,8 @@
   const browserStorage = {
     getItem: key => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: key => localStorage.removeItem(key),
   };
   const store = createCourseStore(browserStorage, scheduleData);
-  const semesterStore = createSemesterStore(browserStorage);
   let courses = scheduleData.courses;
   let semesterMonday = '';
   let semesterError = '';
@@ -25,7 +23,8 @@
   let manualWeek = null;
 
   setupSemesterDialog({
-    store: semesterStore,
+    store,
+    withTimetableWrite,
     onChange: saved => {
       semesterMonday = saved;
       semesterError = '';
@@ -37,21 +36,22 @@
     schedule: scheduleData,
     store,
     getWeek: () => Number(weekPicker.value),
-    withCourseWrite,
+    withTimetableWrite,
     onChange: applyCourseChange,
   });
   setupBackupDialog({
     store,
     schedule: scheduleData,
-    withCourseWrite,
+    withTimetableWrite,
     onRestore: restored => {
+      loadLocalSemester();
       manualWeek = null;
       applyCourseChange(restored, `已恢复课表，共 ${restored.length} 门课程。`, undefined, byId('backup-courses'));
     },
   });
 
-  function withCourseWrite(action) {
-    // Keep course writes ordered across tabs where the browser supports origin-scoped locks.
+  function withTimetableWrite(action) {
+    // Keep timetable writes ordered across tabs where the browser supports origin-scoped locks.
     return navigator.locks ? navigator.locks.request(COURSE_STORAGE_KEY, action) : action();
   }
 
@@ -274,7 +274,7 @@
 
   function loadLocalSemester() {
     try {
-      semesterMonday = semesterStore.load();
+      semesterMonday = store.loadSemester();
       semesterError = '';
     } catch (error) {
       semesterMonday = '';
@@ -322,7 +322,7 @@
     byId('print-schedule').addEventListener('click', () => window.print());
     window.addEventListener('storage', event => {
       const coursesChanged = event.key === COURSE_STORAGE_KEY || event.key === null;
-      const semesterChanged = event.key === SEMESTER_STORAGE_KEY || event.key === null;
+      const semesterChanged = coursesChanged || event.key === SEMESTER_STORAGE_KEY;
       if (coursesChanged) loadLocalCourses();
       if (semesterChanged) loadLocalSemester();
       if (coursesChanged || semesterChanged) renderSchedule();

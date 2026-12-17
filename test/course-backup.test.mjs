@@ -7,6 +7,7 @@ const browser = createContext();
 const scripts = await Promise.all([
   readFile(new URL('../src/data/schedule.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/schedule-model.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/semester-model.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/course-backup.js', import.meta.url), 'utf8'),
 ]);
 for (const script of scripts) runInContext(script, browser);
@@ -16,6 +17,7 @@ const { scheduleData, createCourseBackup, parseCourseBackup, validateCourseSnaps
 );
 
 const exportedAt = new Date('2026-12-17T12:00:00.000Z');
+const semesterMonday = '2026-11-30';
 const eveningCourse = {
   id: 'local-evening',
   name: '量子计算专题',
@@ -32,11 +34,11 @@ const eveningCourse = {
 };
 
 function parseWith(patch) {
-  const complete = JSON.parse(createCourseBackup([eveningCourse], scheduleData, exportedAt));
+  const complete = JSON.parse(createCourseBackup({ courses: [eveningCourse], semesterMonday }, scheduleData, exportedAt));
   return parseCourseBackup(JSON.stringify({ ...complete, ...patch }), scheduleData);
 }
 
-test('a backup roundtrips edited, added and deleted courses without changing its input', () => {
+test('a v2 backup roundtrips the semester date and edited, added and deleted courses without changing its input', () => {
   const courses = Array.from(scheduleData.courses)
     .filter(course => course.id !== 'analog')
     .map(course => course.id === 'digital'
@@ -47,32 +49,58 @@ test('a backup roundtrips edited, added and deleted courses without changing its
   courses.push(eveningCourse, laterFriday);
   const original = structuredClone(courses);
 
-  const json = createCourseBackup(courses, scheduleData, exportedAt);
+  const json = createCourseBackup({ courses, semesterMonday }, scheduleData, exportedAt);
   const raw = JSON.parse(json);
   assert.equal(raw.format, 'jxnu-timetable-backup');
-  assert.equal(raw.version, 1);
+  assert.equal(raw.version, 2);
   assert.equal(raw.exportedAt, exportedAt.toISOString());
+  assert.equal(raw.semesterMonday, semesterMonday);
   assert.match(json, /\n  "courses"/);
   const parsed = parseCourseBackup(json, scheduleData);
-  assert.deepEqual(Array.from(parsed, course => ({ ...course })), raw.courses);
-  assert.equal(parsed.find(course => course.id === 'digital').room, '实验室 & 多媒体教室');
-  assert.equal(parsed.some(course => course.id === 'analog'), false);
-  assert.deepEqual({ ...parsed.find(course => course.id === eveningCourse.id) }, eveningCourse);
-  assert.equal(parsed.find(course => course.id === 'local-friday').firstWeek, 9);
+  assert.equal(parsed.semesterMonday, semesterMonday);
+  assert.deepEqual(Array.from(parsed.courses, course => ({ ...course })), raw.courses);
+  assert.equal(parsed.courses.find(course => course.id === 'digital').room, '实验室 & 多媒体教室');
+  assert.equal(parsed.courses.some(course => course.id === 'analog'), false);
+  assert.deepEqual({ ...parsed.courses.find(course => course.id === eveningCourse.id) }, eveningCourse);
+  assert.equal(parsed.courses.find(course => course.id === 'local-friday').firstWeek, 9);
   assert.deepEqual(courses, original);
 });
 
-test('an empty course snapshot is valid with or without a UTF-8 BOM', () => {
-  const json = createCourseBackup([], scheduleData, exportedAt);
-  assert.equal(parseCourseBackup(json, scheduleData).length, 0);
-  assert.equal(parseCourseBackup(`\uFEFF${json}`, scheduleData).length, 0);
+test('an empty course snapshot and explicitly unset semester roundtrip with or without a UTF-8 BOM', () => {
+  const json = createCourseBackup({ courses: [], semesterMonday: '' }, scheduleData, exportedAt);
+  assert.equal(JSON.parse(json).semesterMonday, null);
+  for (const source of [json, `\uFEFF${json}`]) {
+    const parsed = parseCourseBackup(source, scheduleData);
+    assert.equal(parsed.courses.length, 0);
+    assert.equal(parsed.semesterMonday, '');
+  }
+});
+
+test('genuine v1 course-only backups leave the semester unspecified', () => {
+  const backup = JSON.stringify({
+    format: 'jxnu-timetable-backup',
+    version: 1,
+    exportedAt: exportedAt.toISOString(),
+    courses: [{ ...eveningCourse, unrelated: 'discarded' }],
+  });
+  const parsed = parseCourseBackup(backup, scheduleData);
+  assert.equal(parsed.semesterMonday, undefined);
+  assert.deepEqual(Array.from(parsed.courses, course => ({ ...course })), [eveningCourse]);
+});
+
+test('v2 rejects missing or invalid semester dates on import and export', () => {
+  for (const invalid of [undefined, '2026-12-01', '2026-11-31', '2026-9-7', 20261130, {}, []]) {
+    assert.throws(() => parseWith({ semesterMonday: invalid }), /有效的周一/);
+    assert.throws(() => createCourseBackup({ courses: [], semesterMonday: invalid }, scheduleData), /有效的周一/);
+  }
+  assert.throws(() => parseWith({ semesterMonday: '' }), /有效的周一/);
 });
 
 test('unknown or missing envelope metadata is rejected before visiting course records', () => {
   assert.throws(() => parseCourseBackup('{', scheduleData), /有效的 JSON/);
   assert.throws(() => parseCourseBackup('[]', scheduleData), /本课表的 JSON 备份/);
   assert.throws(() => parseWith({ format: 'unknown' }), /本课表的 JSON 备份/);
-  assert.throws(() => parseWith({ version: 2 }), /不支持.*版本/);
+  assert.throws(() => parseWith({ version: 3 }), /不支持.*版本/);
   assert.throws(() => parseWith({ exportedAt: '2026-99-17T12:00:00.000Z' }), /有效的导出时间/);
   assert.throws(() => parseWith({ courses: null }), /课程列表无效/);
 });
@@ -95,6 +123,6 @@ test('duplicate course IDs and real overlaps are rejected in both export and imp
   assert.throws(() => parseWith({ courses: duplicate }), /课程标识重复/);
 
   const overlap = [eveningCourse, { ...eveningCourse, id: 'local-other', end: 11, firstWeek: 8, lastWeek: 9 }];
-  assert.throws(() => createCourseBackup(overlap, scheduleData), /量子计算专题.*冲突/);
+  assert.throws(() => createCourseBackup({ courses: overlap, semesterMonday }, scheduleData), /量子计算专题.*冲突/);
   assert.throws(() => parseWith({ courses: overlap }), /量子计算专题.*冲突/);
 });
