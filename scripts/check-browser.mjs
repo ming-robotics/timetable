@@ -233,7 +233,7 @@ async function checkCalendarDownload(protocol, { click, visibleCourses }, direct
   assert(ethics.every(event => event.DTEND === event.DTSTART.replace('T060000Z', 'T073000Z')));
 
   const evening = occurrences.filter(event => event.SUMMARY === editedName);
-  assert.deepEqual(evening.map(event => event.DTSTART).sort(), ['20261215T110000Z', '20261222T110000Z']);
+  assert.deepEqual(evening.map(event => event.DTSTART).sort(), ['20261220T110000Z', '20261227T110000Z']);
   assert(evening.every(event => event.DTEND === event.DTSTART.replace('T110000Z', 'T132000Z')));
   const machine = occurrences.find(event => event.SUMMARY === '机器学习' && event.DTSTART === '20261020T000000Z');
   assert.equal(machine?.DTEND, '20261020T013000Z');
@@ -292,7 +292,7 @@ async function checkCourseEditing(protocol, url, directory) {
   const { evaluate } = protocol;
   await freezeCampusDate(protocol);
   const page = await preparePage(protocol, url, 1440, 900);
-  const { click, text, visibleCourses, isOpen, reload, viewport, openCourse, verifyPage } = page;
+  const { click, text, visibleCourses, isOpen, isVisible, reload, viewport, openCourse, verifyPage } = page;
   const { waitForWeek } = semesterControls(protocol, page);
   const saved = () => waitFor(async () => !await isOpen('#course-editor'), '保存后编辑表单应自动关闭。');
 
@@ -324,15 +324,35 @@ async function checkCourseEditing(protocol, url, directory) {
     assert(await isOpen('#course-delete'));
   }
 
+  async function eveningPlacement(name) {
+    return evaluate(name => [...document.querySelectorAll('tr.evening-session')].map(row =>
+      [...row.cells].findIndex(cell => [...cell.querySelectorAll('.course-title')]
+        .some(title => title.textContent === name))), name);
+  }
+
   const newName = '课程编辑回归测试';
   const editedName = '更新后的晚间课程';
   const deletedName = '工程英语';
   assert.equal((await visibleCourses()).length, 8);
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#schedule-heading th')]
+    .slice(1).map(day => day.textContent.trim())),
+  ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']);
+  const eveningRows = await evaluate(() => [...document.querySelectorAll('tr.evening-session')].map(row => ({
+    label: row.querySelector('th').textContent.trim(),
+    cells: row.cells.length,
+    courses: row.querySelectorAll('.course-title').length,
+  })));
+  assert.deepEqual(eveningRows.map(({ cells, courses }) => [cells, courses]), [[8, 0], [8, 0]]);
+  assert.match(eveningRows[0].label, /10\s*[–-]\s*11.*19:00\s*[–-]\s*20:30/s);
+  assert.match(eveningRows[1].label, /10\s*[–-]\s*12.*19:00\s*[–-]\s*21:20/s);
   await click('#export-calendar');
   assert.match(await text('#course-status'), /(?:学期设置|第\s*1\s*周)/);
 
   await click('#new-course');
   assert(await isOpen('#course-editor'));
+  assert.deepEqual(await evaluate(() => [...document.querySelector('#course-form').elements.day.options]
+    .slice(-2).map(option => [option.value, option.textContent.trim()])),
+  [['5', '星期六'], ['6', '星期日']]);
   await click('#save-course');
   assert(await evaluate(() => document.querySelector('#course-form').elements.name.validity.valueMissing));
   assert(await isOpen('#course-editor'));
@@ -357,6 +377,11 @@ async function checkCourseEditing(protocol, url, directory) {
   assert.equal((await visibleCourses()).length, 9);
 
   await viewport(390, 844, true);
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#mobile-schedule section')]
+    .slice(-2).map(section => [section.querySelector('h3').textContent.trim(), section.querySelector('.no-courses')?.textContent])),
+  [['星期六', '当天无课'], ['星期日', '当天无课']]);
+  assert(await isVisible('.evening'));
+  assert.match(await text('.evening'), /19:00\s*[–-]\s*20:30.*19:00\s*[–-]\s*21:20/s);
   await openCourse(newName);
   await click('#edit-course');
   assert(await evaluate(() => {
@@ -366,13 +391,29 @@ async function checkCourseEditing(protocol, url, directory) {
   }), '手机尺寸下课程编辑表单不应横向溢出。');
   const previousTeacher = await evaluate(() => document.querySelector('#course-form').elements.teacher.value);
   assert.equal(previousTeacher, '测试教师');
-  await fill({ name: editedName, teacher: '更新教师', day: 1, timeBlock: 'evening', evening: 12, arranged: true });
+  await fill({ name: editedName, teacher: '更新教师', day: 5, timeBlock: 'evening', evening: 11, arranged: true });
   await click('#save-course');
   await saved();
+  await openCourse(editedName);
+  assert.match(await text('#detail-time'), /星期六.*19:00–20:30/);
+  await click('#course-detail .close-button');
+  await viewport(1440, 900);
+  assert.deepEqual(await eveningPlacement(editedName), [6, -1]);
+
+  await openCourse(editedName);
+  await click('#edit-course');
+  await fill({ day: 6, evening: 12 });
+  await click('#save-course');
+  await saved();
+  assert.deepEqual(await eveningPlacement(editedName), [-1, 7]);
+  await selectWeek(10);
+  assert((await visibleCourses()).includes(editedName));
+  await selectWeek(11);
+  assert(!(await visibleCourses()).includes(editedName));
   await reload();
   assert(!(await visibleCourses()).includes(newName));
   await openCourse(editedName);
-  assert.match(await text('#detail-time'), /星期二.*19:00–21:20/);
+  assert.match(await text('#detail-time'), /星期日.*19:00–21:20/);
   assert.equal(await text('#detail-teacher'), '更新教师');
   assert.match(await text('#detail-class'), /人工安排/);
 
@@ -459,7 +500,7 @@ async function checkCourseRestoration(protocol, url, directory, files, { editedN
     assert(names.includes(editedName));
     assert(!names.includes(deletedName));
     await openCourse(editedName);
-    assert.match(await text('#detail-time'), /星期二.*19:00–21:20/);
+    assert.match(await text('#detail-time'), /星期日.*19:00–21:20/);
     assert.equal(await text('#detail-teacher'), '更新教师');
     await openCourse('机器学习');
     assert.equal(await text('#detail-room'), room);
@@ -644,5 +685,5 @@ for (const entry of entries) {
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log(`已验证课程编辑、学期设置、新旧版备份恢复、刷新保留和日历下载（${entry}）`);
+  console.log(`已验证周末晚间排课、课程编辑、学期设置、备份恢复和日历下载（${entry}）`);
 }

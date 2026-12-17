@@ -66,6 +66,15 @@ test('a v2 backup roundtrips the semester date and edited, added and deleted cou
   assert.deepEqual(courses, original);
 });
 
+test('a v2 backup roundtrips Saturday daytime and Sunday evening courses', () => {
+  const saturday = { ...eveningCourse, id: 'saturday', name: '周六课程', day: 5, start: 6, end: 7 };
+  const sunday = { ...eveningCourse, id: 'sunday', name: '周日晚课', day: 6 };
+  const json = createCourseBackup({ courses: [saturday, sunday], semesterMonday }, scheduleData, exportedAt);
+  const parsed = parseCourseBackup(json, scheduleData);
+  assert.equal(parsed.semesterMonday, semesterMonday);
+  assert.deepEqual(Array.from(parsed.courses, course => ({ ...course })), [saturday, sunday]);
+});
+
 test('an empty course snapshot and explicitly unset semester roundtrip with or without a UTF-8 BOM', () => {
   const json = createCourseBackup({ courses: [], semesterMonday: '' }, scheduleData, exportedAt);
   assert.equal(JSON.parse(json).semesterMonday, null);
@@ -112,7 +121,7 @@ test('malformed course records and out-of-range day, evening and week values are
   assert.throws(() => parseWith({ courses: [{ ...eveningCourse, arranged: 'true' }] }), /标识或属性无效/);
   assert.throws(() => parseWith({ courses: [{ ...eveningCourse, room: 407 }] }), /须填写文字/);
   assert.throws(() => parseWith({ courses: [{ ...eveningCourse, name: '   ' }] }), /请输入课程名称/);
-  assert.throws(() => parseWith({ courses: [{ ...eveningCourse, day: 5 }] }), /有效的上课星期/);
+  assert.throws(() => parseWith({ courses: [{ ...eveningCourse, day: 7 }] }), /有效的上课星期/);
   assert.throws(() => parseWith({ courses: [{ ...eveningCourse, end: 10 }] }), /白天节次或晚间组合/);
   assert.throws(() => parseWith({ courses: [{ ...eveningCourse, lastWeek: 17 }] }), /周内的有效范围/);
 });

@@ -36,6 +36,16 @@ test('a draft needs a course name, with optional details kept as text', () => {
   assert.match(validateCourse({ ...draft, teacher: 123 }, [], scheduleData), /文字/);
 });
 
+test('Saturday and Sunday accept courses, including overlapping clock times on different days', () => {
+  const saturday = { ...draft, id: 'saturday', day: 5, start: 10, end: 11 };
+  const sunday = { ...draft, id: 'sunday', day: 6, start: 10, end: 12 };
+  assert.equal(scheduleData.weekdays[saturday.day], '星期六');
+  assert.equal(scheduleData.weekdays[sunday.day], '星期日');
+  assert.equal(validateCourse(saturday, [sunday], scheduleData), '');
+  assert.equal(validateCourse(sunday, [saturday], scheduleData), '');
+  assert.match(validateCourse({ ...sunday, day: saturday.day }, [saturday], scheduleData), /冲突/);
+});
+
 test('weekday, period and week inputs must be valid inclusive ranges', () => {
   for (const [change, message] of [
     [{ day: -1 }, /星期/],

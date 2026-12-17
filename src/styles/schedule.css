@@ -246,12 +246,15 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
   font-weight: 700;
 }
 .schedule-grid thead th:first-child { font-size: 12px; color: var(--muted); }
+.schedule-grid thead th.weekday-weekend { background: #f0ecfa; }
 .schedule-grid thead th.weekday-today { color: #493480; background: #ebe5fc; }
 .schedule-date { color: var(--muted); font-size: 11px; font-weight: 500; }
 .schedule-grid .schedule-date { display: block; margin-top: 2px; }
 .schedule-grid tr > * + * { border-left: 1px solid var(--line); }
 .schedule-grid tbody th, .schedule-grid td { border-bottom: 1px solid var(--line); }
 .schedule-grid tbody tr { height: var(--row-height); }
+.schedule-grid tbody .evening-session { height: 44px; background: #fcfbff; }
+.evening-session .period { background: #f1edfa; }
 .period {
   padding-inline: 10px;
   text-align: center;
@@ -320,11 +323,12 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
 .ethics { --tone-bg: #ffede6; --tone-line: #fae2d7; --tone-mark: #ca7e60; --tone-ink: #843f2a; }
 
 .evening {
-  display: flex;
+  display: none;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 19px;
-  padding: 14px 24px;
+  gap: 5px 15px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
   background: #fcfbff;
   color: var(--muted);
   font-size: 12px;
@@ -427,9 +431,30 @@ dialog::backdrop { background: #20183869; }
 @media (max-width: 900px) {
   .wrap { width: calc(100% - 40px); }
   .hero { padding-inline: 29px; }
-  .period-column { width: 95px; }
+}
+
+@media (max-width: 1040px) {
+  .period-column { width: 99px; }
   .schedule-grid .course-cell { padding-inline: 4px; }
-  .course { padding-inline: 7px; }
+  .schedule-grid .course { padding-inline: 6px; }
+  .schedule-grid .course-title { font-size: 13px; }
+  .schedule-grid .course-room, .schedule-grid .course-meta, .schedule-grid .course-slot { font-size: 11px; }
+}
+
+@media (max-width: 960px) {
+  .schedule-grid { display: none; }
+  .mobile-schedule, .reference { display: block; }
+  .evening { display: flex; }
+  .mobile-schedule section { padding: 0 12px 12px; border-top: 1px solid var(--line); }
+  .mobile-schedule h3 { margin: 12px 0 9px; color: #423963; font-size: 14px; }
+  .mobile-schedule h3.weekday-today { color: var(--accent); }
+  .mobile-schedule .schedule-date { margin-inline-start: 8px; }
+  .no-courses { color: var(--muted); font-size: 12px; }
+  .mobile-session { display: grid; grid-template-columns: 83px minmax(0, 1fr); gap: 6px; align-items: center; }
+  .mobile-session + .mobile-session { margin-top: 7px; }
+  .session-time { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
+  .session-time strong { color: var(--ink); font-size: 12px; }
+  .mobile-session .course { min-height: 72px; }
 }
 
 @media (max-width: 800px) {
@@ -450,19 +475,6 @@ dialog::backdrop { background: #20183869; }
   .course-status { padding-inline: 12px; }
   .week-select { min-width: 100px; }
   .week-arrow { width: 31px; }
-  .schedule-grid { display: none; }
-  .mobile-schedule, .reference { display: block; }
-  .mobile-schedule section { padding: 0 12px 12px; border-top: 1px solid var(--line); }
-  .mobile-schedule h3 { margin: 12px 0 9px; color: #423963; font-size: 14px; }
-  .mobile-schedule h3.weekday-today { color: var(--accent); }
-  .mobile-schedule .schedule-date { margin-inline-start: 8px; }
-  .no-courses { color: var(--muted); font-size: 12px; }
-  .mobile-session { display: grid; grid-template-columns: 83px minmax(0, 1fr); gap: 6px; align-items: center; }
-  .mobile-session + .mobile-session { margin-top: 7px; }
-  .session-time { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
-  .session-time strong { color: var(--ink); font-size: 12px; }
-  .mobile-session .course { min-height: 72px; }
-  .evening { padding: 11px 12px; border-top: 1px solid var(--line); }
 }
 
 @media (max-width: 480px) {
@@ -494,7 +506,7 @@ dialog::backdrop { background: #20183869; }
   body { background: white; }
   .wrap { width: 100%; }
   main.wrap { margin: 0; }
-  .topbar, .hero-stats, .week-navigation, .semester-bar, .mobile-schedule, .reference, .course-status, .today-badge, dialog { display: none !important; }
+  .topbar, .hero-stats, .week-navigation, .semester-bar, .mobile-schedule, .evening, .reference, .course-status, .today-badge, dialog { display: none !important; }
   .hero { min-height: auto; padding: 0 0 8px; color: var(--ink); background: white; border-radius: 0; box-shadow: none; }
   .hero::before, .hero::after { display: none; }
   h1 { font-size: 24px; }
@@ -504,11 +516,11 @@ dialog::backdrop { background: #20183869; }
   .print-week { display: block; font-size: 12px; }
   .schedule-grid { display: table; }
   .schedule-grid thead th { height: 29px; }
+  .schedule-grid tbody .evening-session { height: var(--row-height); }
   .schedule-grid thead th.weekday-today { color: #403a61; background: #f5f3fc; }
   .schedule-grid .course-cell { padding-block: 3px; }
   .course { min-height: max(54px, calc(var(--course-span, 2) * var(--row-height) - 8px)); padding-block: 3px; gap: 2px; }
   .course.course-today { border-color: var(--tone-line); border-left-color: var(--tone-mark); box-shadow: none; }
-  .course-title { font-size: 12px; }
-  .course-meta, .course-room, .course-slot { font-size: 10px; }
-  .evening { padding-block: 8px; }
+  .schedule-grid .course-title { font-size: 12px; }
+  .schedule-grid .course-meta, .schedule-grid .course-room, .schedule-grid .course-slot { font-size: 10px; }
 }

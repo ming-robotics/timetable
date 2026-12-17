@@ -95,20 +95,21 @@ test('course events use daytime, afternoon and both documented evening time rang
   });
 });
 
-test('week expansion handles Sunday and a year boundary, including a previous UTC date', () => {
+test('week expansion handles both weekend days across a year boundary, including the previous UTC date', () => {
   const schedule = {
     ...scheduleData,
-    weekdays: [...scheduleData.weekdays, '星期六', '星期日'],
     periods: [['00:15', '00:55']],
   };
   const { content } = exportCalendar([
     { ...singleClass, day: 4, start: 1, end: 1 },
+    { ...singleClass, id: 'saturday', name: '周六课程', day: 5, start: 1, end: 1 },
     { ...singleClass, id: 'sunday', name: '周日课程', day: 6, start: 1, end: 1, lastWeek: 2 },
   ], { schedule, monday: '2026-12-28' });
   const times = calendarEvents(content).map(event => [event.DTSTART, event.DTEND])
     .sort((a, b) => a[0].localeCompare(b[0]));
   assert.deepEqual(times, [
     ['20261231T161500Z', '20261231T165500Z'],
+    ['20270101T161500Z', '20270101T165500Z'],
     ['20270102T161500Z', '20270102T165500Z'],
     ['20270109T161500Z', '20270109T165500Z'],
   ]);

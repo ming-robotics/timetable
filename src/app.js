@@ -108,13 +108,12 @@
     return card;
   }
 
-  function courseCell(group, todayDay, isEvening = false) {
-    if (!group?.courses.length) return document.createElement('td');
+  function courseCell(courses, todayDay, { rowSpan = 1, showTime = false } = {}) {
+    if (!courses.length) return document.createElement('td');
     const cell = createElement('td', 'course-cell');
-    if (!isEvening) cell.rowSpan = group.end - group.start + 1;
-    const showTime = isEvening || group.courses.length > 1;
-    cell.style.setProperty('--course-span', showTime ? 1 : cell.rowSpan);
-    for (const course of group.courses) {
+    cell.rowSpan = rowSpan;
+    cell.style.setProperty('--course-span', showTime ? 1 : rowSpan);
+    for (const course of courses) {
       cell.append(courseCard(course, { showTime, isToday: course.day === todayDay }));
     }
     return cell;
@@ -126,7 +125,7 @@
   }
 
   function weekdayHeading(tag, day, dates, todayDay) {
-    const heading = createElement(tag, '', weekdays[day]);
+    const heading = createElement(tag, day >= 5 ? 'weekday-weekend' : '', weekdays[day]);
     if (dates[day]) {
       const date = createElement('time', 'schedule-date', shortDate(dates[day]));
       date.dateTime = dates[day];
@@ -136,6 +135,13 @@
       heading.classList.add('weekday-today');
       heading.setAttribute('aria-current', 'date');
     }
+    return heading;
+  }
+
+  function periodHeading(start, end, time) {
+    const heading = createElement('th', 'period', formatPeriodRange(start, end));
+    heading.scope = 'row';
+    heading.append(createElement('span', '', formatTimeRange(...time)));
     return heading;
   }
 
@@ -151,30 +157,32 @@
     const daytimeGroups = byDay.map(dailyCourses =>
       groupCoursesByPeriod(dailyCourses.filter(course => isDaytimeRange(periods, course))));
 
-    const rows = periods.map(([start, end], index) => {
+    const rows = periods.map((time, index) => {
       const number = index + 1;
       const row = createElement('tr', number === afternoonStart ? 'session-start' : '');
-      const timeCell = createElement('th', 'period', formatPeriodRange(number));
-      timeCell.scope = 'row';
-      timeCell.append(createElement('span', '', formatTimeRange(start, end)));
-      row.append(timeCell);
+      row.append(periodHeading(number, number, time));
 
       for (const dayGroups of daytimeGroups) {
         const group = dayGroups.find(item => item.start <= number && item.end >= number);
-        if (!group || group.start === number) row.append(courseCell(group, todayDay));
+        if (group && group.start !== number) continue;
+        row.append(courseCell(group?.courses ?? [], todayDay, {
+          rowSpan: group ? group.end - group.start + 1 : 1,
+          showTime: group?.courses.length > 1,
+        }));
       }
       return row;
     });
 
-    const eveningGroups = byDay.map(dailyCourses => dailyCourses.filter(course => !isDaytimeRange(periods, course)));
-    if (eveningGroups.some(dailyCourses => dailyCourses.length)) {
-      const row = createElement('tr', 'session-start');
-      const timeCell = createElement('th', 'period', '晚间课程');
-      timeCell.scope = 'row';
-      row.append(timeCell, ...eveningGroups.map(dailyCourses => courseCell({ courses: dailyCourses }, todayDay, true)));
-      rows.push(row);
-    }
-    scheduleRows.replaceChildren(...rows);
+    const eveningRows = evening.map(({ start, end, time }, index) => {
+      const row = createElement('tr', index === 0 ? 'evening-session session-start' : 'evening-session');
+      row.append(periodHeading(start, end, time));
+      for (const dailyCourses of byDay) {
+        const sessionCourses = dailyCourses.filter(course => course.start === start && course.end === end);
+        row.append(courseCell(sessionCourses, todayDay));
+      }
+      return row;
+    });
+    scheduleRows.replaceChildren(...rows, ...eveningRows);
   }
 
   function renderMobile(visibleCourses, dates, todayDay) {

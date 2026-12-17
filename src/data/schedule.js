@@ -3,7 +3,7 @@ const scheduleData = {
   program: '研究生',
   weekCount: 16,
   selectedCredits: 15,
-  weekdays: ['星期一', '星期二', '星期三', '星期四', '星期五'],
+  weekdays: ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'],
   afternoonStart: 6,
   periods: [
     ['08:00', '08:40'],
