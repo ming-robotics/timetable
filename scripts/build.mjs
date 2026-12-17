@@ -10,6 +10,8 @@ const assets = [
   { type: 'script', path: 'src/semester-model.js' },
   { type: 'script', path: 'src/course-backup.js' },
   { type: 'script', path: 'src/course-store.js' },
+  { type: 'script', path: 'src/calendar-export.js' },
+  { type: 'script', path: 'src/download-file.js' },
   { type: 'script', path: 'src/course-editor.js' },
   { type: 'script', path: 'src/backup-dialog.js' },
   { type: 'script', path: 'src/semester-dialog.js' },

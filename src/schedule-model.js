@@ -5,12 +5,16 @@ function getCoursesForWeek(courses, week) {
 }
 
 function getCourseTime(periods, course, evening = []) {
+  return formatTimeRange(...getCourseTimeRange(periods, course, evening));
+}
+
+function getCourseTimeRange(periods, course, evening = []) {
   if (isDaytimeRange(periods, course)) {
-    return formatTimeRange(periods[course.start - 1][0], periods[course.end - 1][1]);
+    return [periods[course.start - 1][0], periods[course.end - 1][1]];
   }
   const session = findEveningPeriod(evening, course);
   if (!session) throw new RangeError('该节次组合没有对应的上课时间。');
-  return formatTimeRange(...session.time);
+  return [...session.time];
 }
 
 function isDaytimeRange(periods, { start, end }) {

@@ -32,18 +32,11 @@ function setupBackupDialog({ store, schedule, withTimetableWrite, onRestore }) {
     try {
       const exportedAt = new Date();
       const json = createCourseBackup(store.loadBackupSnapshot(), schedule, exportedAt);
-      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `课表备份-${exportedAt.toISOString().slice(0, 10)}.json`;
-      dialog.append(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-        // Let the browser start reading the download before releasing the object URL.
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      downloadFile(json, {
+        filename: `课表备份-${exportedAt.toISOString().slice(0, 10)}.json`,
+        type: 'application/json',
+        container: dialog,
+      });
       showFeedback(status, '已发起 JSON 备份下载。');
     } catch (error) {
       showError(error);

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, extname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -172,7 +172,7 @@ async function preparePage({ call, evaluate, navigate, events }, url, width, hei
   return { click, text, visibleCourses, isOpen, isVisible, reload, viewport, openCourse, verifyPage };
 }
 
-async function downloadBackup({ call, events }, click, directory) {
+async function downloadFile({ call, events }, click, directory, selector, extension) {
   await call('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: directory, eventsEnabled: true });
   const completed = new Set();
   const onProgress = ({ detail }) => {
@@ -181,17 +181,63 @@ async function downloadBackup({ call, events }, click, directory) {
   events.addEventListener('Browser.downloadProgress', onProgress);
   try {
     const began = once(events, 'Browser.downloadWillBegin', { signal: AbortSignal.timeout(5000) });
-    const [download] = await Promise.all([began, click('#export-courses')]);
+    const [download] = await Promise.all([began, click(selector)]);
     const { guid, suggestedFilename } = download[0].detail;
-    assert.match(suggestedFilename, /\.json$/i);
+    assert.equal(extname(suggestedFilename).toLowerCase(), extension);
     assert.match(guid, /^[a-f0-9-]+$/i);
-    await waitFor(() => completed.has(guid), '没有收到 JSON 备份下载完成事件。');
-    const file = join(directory, 'timetable-export.json');
+    await waitFor(() => completed.has(guid), `没有收到 ${extension} 文件下载完成事件。`);
+    const file = join(directory, `timetable-export${extension}`);
     await copyFile(join(directory, guid), file);
     return file;
   } finally {
     events.removeEventListener('Browser.downloadProgress', onProgress);
   }
+}
+
+async function checkCalendarDownload(protocol, { click, visibleCourses }, directory, editedName, deletedName) {
+  // Move from week 9 to a week that shows neither the short-term course nor the edited evening course.
+  await click('#next-week');
+  await click('#next-week');
+  const names = await visibleCourses();
+  assert(!names.includes('工程伦理'));
+  assert(!names.includes(editedName));
+
+  const { evaluate } = protocol;
+  await evaluate(() => {
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = blob => {
+      window.downloadMimeType = blob.type;
+      return createObjectURL.call(URL, blob);
+    };
+  });
+  const file = await downloadFile(protocol, click, directory, '#export-calendar', '.ics');
+  assert.match(await evaluate(() => window.downloadMimeType), /^text\/calendar(?:\s*;|$)/i);
+  const content = (await readFile(file, 'utf8')).replace(/\r\n[ \t]/g, '');
+  assert(content.startsWith('BEGIN:VCALENDAR\r\n'));
+  assert(content.endsWith('END:VCALENDAR\r\n'));
+  const occurrences = [...content.matchAll(/BEGIN:VEVENT\r\n([\s\S]*?)\r\nEND:VEVENT/g)].map(([, event]) =>
+    Object.fromEntries(event.split('\r\n').map(line => {
+      const split = line.indexOf(':');
+      return [line.slice(0, split), line.slice(split + 1)];
+    })),
+  );
+  assert.equal(occurrences.length, 106);
+  assert(!occurrences.some(event => event.SUMMARY === deletedName));
+
+  const ethics = occurrences.filter(event => event.SUMMARY === '工程伦理');
+  assert.equal(ethics.length, 8);
+  assert.deepEqual(ethics.map(event => event.DTSTART).sort(), [
+    '20261023T060000Z', '20261030T060000Z', '20261106T060000Z', '20261113T060000Z',
+    '20261120T060000Z', '20261127T060000Z', '20261204T060000Z', '20261211T060000Z',
+  ]);
+  assert(ethics.every(event => event.DTEND === event.DTSTART.replace('T060000Z', 'T073000Z')));
+
+  const evening = occurrences.filter(event => event.SUMMARY === editedName);
+  assert.deepEqual(evening.map(event => event.DTSTART).sort(), ['20261215T110000Z', '20261222T110000Z']);
+  assert(evening.every(event => event.DTEND === event.DTSTART.replace('T110000Z', 'T132000Z')));
+  const machine = occurrences.find(event => event.SUMMARY === '机器学习' && event.DTSTART === '20261020T000000Z');
+  assert.equal(machine?.DTEND, '20261020T013000Z');
+  assert.equal(machine.LOCATION, '本地修改教室');
 }
 
 async function freezeCampusDate({ call }) {
@@ -282,6 +328,8 @@ async function checkCourseEditing(protocol, url, directory) {
   const editedName = '更新后的晚间课程';
   const deletedName = '工程英语';
   assert.equal((await visibleCourses()).length, 8);
+  await click('#export-calendar');
+  assert.match(await text('#course-status'), /(?:学期设置|第\s*1\s*周)/);
 
   await click('#new-course');
   assert(await isOpen('#course-editor'));
@@ -356,7 +404,7 @@ async function checkCourseEditing(protocol, url, directory) {
   assert(!(await visibleCourses()).includes(editedName));
   await click('#backup-courses');
   assert(await isOpen('#course-backup-dialog'));
-  const backupFile = await downloadBackup(protocol, click, directory);
+  const backupFile = await downloadFile(protocol, click, directory, '#export-courses', '.json');
   const backup = JSON.parse(await readFile(backupFile, 'utf8'));
   assert.equal(backup.format, 'jxnu-timetable-backup');
   assert.equal(backup.version, 2);
@@ -380,7 +428,7 @@ async function checkCourseEditing(protocol, url, directory) {
   return { backupFile, backup, editedName, deletedName };
 }
 
-async function checkCourseRestoration(protocol, url, files, { editedName, deletedName, legacyRoom }) {
+async function checkCourseRestoration(protocol, url, directory, files, { editedName, deletedName, legacyRoom }) {
   const { call, evaluate } = protocol;
   await freezeCampusDate(protocol);
   const page = await preparePage(protocol, url, 1440, 900);
@@ -464,6 +512,7 @@ async function checkCourseRestoration(protocol, url, files, { editedName, delete
   await reload();
   await assertRestoredSemester(migrationMonday, 9);
   await assertRestoredCourses();
+  await checkCalendarDownload(protocol, page, directory, editedName, deletedName);
 
   const malformedStorage = '{ local data is unreadable';
   await evaluate((key, value) => localStorage.setItem(key, value), storageKey, malformedStorage);
@@ -589,11 +638,11 @@ for (const entry of entries) {
       writeFile(legacyFile, JSON.stringify(legacy), 'utf8'),
       writeFile(clearFile, JSON.stringify({ ...backup, semesterMonday: null }), 'utf8'),
     ]);
-    await withChrome(chrome, protocol => checkCourseRestoration(protocol, url,
+    await withChrome(chrome, protocol => checkCourseRestoration(protocol, url, directory,
       { backupFile, invalidFile, legacyFile, clearFile }, { editedName, deletedName, legacyRoom }));
     await withChrome(chrome, protocol => checkSemesterSettings(protocol, url));
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log(`已验证课程编辑、学期设置、新旧版备份恢复和刷新保留（${entry}）`);
+  console.log(`已验证课程编辑、学期设置、新旧版备份恢复、刷新保留和日历下载（${entry}）`);
 }

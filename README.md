@@ -10,6 +10,13 @@
 
 尚未设置日期、开学前或学期结束后，打开时显示「全部周次」。需要重设时可在弹窗中修改日期，也可选择「清除设置」。换浏览器或电脑时，可通过 JSON 备份一起迁移课程和学期日期。
 
+## 导出到日历
+
+1. 在「学期设置」中保存第 1 周的周一日期，再点击课表上方的「导出日历」下载 `.ics` 文件。
+2. 在日历应用中选择导入此文件。也可先在电脑上导入已与手机同步的日历账户。 [Google 日历导入说明](https://support.google.com/calendar/answer/37118?hl=en) · [Mac 日历导入说明](https://support.apple.com/zh-cn/guide/calendar/icl1023/mac)
+
+文件包含全部教学周内实际开课的日程，使用导出时已编辑的课程。每次课按北京时间写入，起止时间来自对应节次，地点和任课教师等已填写信息也会带入。切换网页周次后仍会导出整个学期。文件记录导出时的课表，课程变动后可重新导出。
+
 ## 在网页上编辑课程
 
 - 点击右上角的「新增课程」填写名称、星期、节次和起止周。教师、班级和地点可以留空。
@@ -39,7 +46,7 @@ node scripts/build.mjs
 
 构建结果为独立的 `dist/index.html`。`dist/` 由 Git 忽略。
 
-可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、跨浏览器配置恢复新版 JSON、导入旧版备份时保留原日期，以及学期边界、跨时区周次定位和刷新。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
+可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、跨浏览器配置恢复新版 JSON、导入旧版备份时保留原日期、学期设置和 `.ics` 实际下载。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
 
 ```sh
 node scripts/check-browser.mjs index.html dist/index.html
@@ -51,6 +58,7 @@ node scripts/check-browser.mjs index.html dist/index.html
 - [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算及冲突校验。[`src/course-store.js`](src/course-store.js) 在 `jxnu-timetable:courses` 保存相对于原始课程的改动与学期日期，已有的 `jxnu-timetable:semester` 日期仍可作为兼容来源。恢复会检查本地数据自预览以来是否有变化，再用一次本地存储写入提交课程和日期。
 - [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
 - [`src/course-backup.js`](src/course-backup.js) 校验和转换 `jxnu-timetable-backup` 格式。JSON 版本 `2` 保存完整课程快照和 `semesterMonday`，其值为 `YYYY-MM-DD` 格式的周一日期，或表示未设置的 `null`。读取版本 `1` 时只恢复课程。变更格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
+- [`src/calendar-export.js`](src/calendar-export.js) 复用教学周日期与课程节次定义，将每次课生成单独的日历事件。文件按 iCalendar 规范写入 UTC 起止时间，以及 UTF-8 文本和续行。 [iCalendar 规范](https://www.rfc-editor.org/rfc/rfc5545.html)
 - [`index.html`](index.html) 提供页面结构，[`src/styles/schedule.css`](src/styles/schedule.css) 定义桌面、手机和打印样式，[`src/app.js`](src/app.js) 渲染课表。[`src/course-editor.js`](src/course-editor.js) 管理课程编辑，[`src/backup-dialog.js`](src/backup-dialog.js) 处理文件选择、下载和恢复确认。新增资源时，应按依赖顺序加入网页和 [`scripts/build.mjs`](scripts/build.mjs) 的资源清单。
 - 更新排课时，按新资料同步更新 `test/` 中的课程和节次预期。修改后运行测试并重新构建，核对桌面与手机的排课、备份迁移和打印预览。
 

@@ -29,6 +29,7 @@
       semesterMonday = saved;
       semesterError = '';
       manualWeek = null;
+      showStatus('');
       renderSchedule();
     },
   });
@@ -254,6 +255,20 @@
     courseStatus.classList.toggle('course-status-error', isError);
   }
 
+  function exportCalendar() {
+    try {
+      const snapshot = store.loadBackupSnapshot();
+      const { content, eventCount } = createCalendarExport(snapshot, scheduleData);
+      downloadFile(content, {
+        filename: `课表-${snapshot.semesterMonday}.ics`,
+        type: 'text/calendar;charset=utf-8',
+      });
+      showStatus(`已发起日历下载，包含 ${eventCount} 次上课安排。`);
+    } catch (error) {
+      showStatus(error.message, true);
+    }
+  }
+
   function applyCourseChange(savedCourses, message, focusId, fallback = byId('new-course')) {
     courses = savedCourses;
     renderSchedule();
@@ -320,6 +335,7 @@
       weekPicker.focus();
     });
     byId('print-schedule').addEventListener('click', () => window.print());
+    byId('export-calendar').addEventListener('click', exportCalendar);
     window.addEventListener('storage', event => {
       const coursesChanged = event.key === COURSE_STORAGE_KEY || event.key === null;
       const semesterChanged = coursesChanged || event.key === SEMESTER_STORAGE_KEY;
