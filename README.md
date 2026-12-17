@@ -1,6 +1,6 @@
 # 江西师范大学研究生课程表
 
-保留整个项目目录，双击根目录的 `index.html` 即可在浏览器中离线查看、编辑和打印课表。页面运行期间无网络请求。需要单独分享网页时，可以使用构建生成的 `dist/index.html`。
+保留整个项目目录，双击根目录的 `index.html` 即可在浏览器中离线查看、编辑和打印课表。页面运行期间无网络请求。
 
 ## 设置学期
 
@@ -33,23 +33,20 @@
 
 只包含课程的旧版备份仍可导入，目标浏览器现有的学期设置会保留。新版备份如果记录为「未设置」，确认恢复时会清除目标浏览器的学期日期。
 
-源码版和单文件版都可以导出和导入。单文件网页包含项目里的原始课表，迁移编辑记录时请同时带上导出的 JSON。课程的星期、节次和开课周会随备份保存，节次对应的时刻按目标网页中的节次表显示。
+迁移编辑记录时，请带上导出的 JSON。课程的星期、节次和开课周会随备份保存，节次对应的时刻按目标网页中的节次表显示。
 
-## 测试和构建
+## 测试
 
-在项目根目录使用 Node.js 22 或更新版本执行以下命令。测试和构建只使用 Node.js 自带的功能。
+在项目根目录使用 Node.js 22 或更新版本运行单元测试。
 
 ```sh
 node --test
-node scripts/build.mjs
 ```
 
-构建结果为独立的 `dist/index.html`。`dist/` 由 Git 忽略。
-
-可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、跨浏览器配置恢复新版 JSON、导入旧版备份时保留原日期、学期设置和 `.ics` 实际下载。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
+可以用 Chrome、Edge 或 Chromium 运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、跨浏览器配置恢复新版 JSON、导入旧版备份时保留原日期、学期设置和 `.ics` 实际下载。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
 
 ```sh
-node scripts/check-browser.mjs index.html dist/index.html
+node scripts/check-browser.mjs
 ```
 
 ## 维护课表
@@ -59,8 +56,8 @@ node scripts/check-browser.mjs index.html dist/index.html
 - [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
 - [`src/course-backup.js`](src/course-backup.js) 校验和转换 `jxnu-timetable-backup` 格式。JSON 版本 `2` 保存完整课程快照和 `semesterMonday`，其值为 `YYYY-MM-DD` 格式的周一日期，或表示未设置的 `null`。读取版本 `1` 时只恢复课程。变更格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
 - [`src/calendar-export.js`](src/calendar-export.js) 复用教学周日期与课程节次定义，将每次课生成单独的日历事件。文件按 iCalendar 规范写入 UTC 起止时间，以及 UTF-8 文本和续行。 [iCalendar 规范](https://www.rfc-editor.org/rfc/rfc5545.html)
-- [`index.html`](index.html) 提供页面结构，[`src/styles/schedule.css`](src/styles/schedule.css) 定义桌面、手机和打印样式，[`src/app.js`](src/app.js) 渲染课表。[`src/course-editor.js`](src/course-editor.js) 管理课程编辑，[`src/backup-dialog.js`](src/backup-dialog.js) 处理文件选择、下载和恢复确认。新增资源时，应按依赖顺序加入网页和 [`scripts/build.mjs`](scripts/build.mjs) 的资源清单。
-- 更新排课时，按新资料同步更新 `test/` 中的课程和节次预期。修改后运行测试并重新构建，核对桌面与手机的排课、备份迁移和打印预览。
+- [`index.html`](index.html) 提供页面结构，[`src/styles/schedule.css`](src/styles/schedule.css) 定义桌面、手机和打印样式，[`src/app.js`](src/app.js) 渲染课表。[`src/course-editor.js`](src/course-editor.js) 管理课程编辑，[`src/backup-dialog.js`](src/backup-dialog.js) 处理文件选择、下载和恢复确认。新增资源时，在网页中使用相对路径，并按依赖顺序加载。
+- 更新排课时，按新资料同步更新 `test/` 中的课程和节次预期。修改后运行测试，核对桌面与手机的排课、备份迁移和打印预览。
 
 ## 图片中的安排
 
