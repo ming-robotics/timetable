@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f5fa">
+  <title>我的课程表</title>
+  <link rel="stylesheet" href="src/styles/schedule.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="identity">
+        <span class="brand-mark" aria-hidden="true"><span class="calendar-icon"></span></span>
+        <span id="school-name"></span>
+      </div>
+      <button class="print-button" id="print-schedule" type="button"><span class="print-icon" aria-hidden="true"></span>打印课表</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">我的课程表</h1>
+        <p class="hero-scope"><span id="program-name"></span><span class="scope-dot" aria-hidden="true"></span><span id="semester-weeks"></span></p>
+      </div>
+      <dl class="hero-stats">
+        <div class="hero-stat"><dt id="course-count-label">全部课程</dt><dd id="course-count"></dd></div>
+        <div class="hero-stat"><dt>已选学分</dt><dd id="selected-credits"></dd></div>
+      </dl>
+    </section>
+
+    <section class="schedule" aria-labelledby="schedule-title">
+      <div class="schedule-toolbar">
+        <h2 id="schedule-title">每周课表</h2>
+        <div class="week-navigation" aria-label="选择教学周" role="group">
+          <button class="week-arrow" id="previous-week" type="button" aria-label="上一周"><span class="chevron chevron-left" aria-hidden="true"></span></button>
+          <div class="select-wrap">
+            <select class="week-select" id="week-picker" aria-label="教学周"><option value="0">全部周次</option></select>
+            <span class="chevron" aria-hidden="true"></span>
+          </div>
+          <button class="week-arrow" id="next-week" type="button" aria-label="下一周"><span class="chevron chevron-right" aria-hidden="true"></span></button>
+        </div>
+        <p class="visually-hidden" id="week-status" role="status"></p>
+        <p class="print-week" id="print-week"></p>
+      </div>
+
+      <table class="schedule-grid" aria-label="课程与节次">
+        <colgroup><col class="period-column"><col id="weekday-columns"></colgroup>
+        <thead>
+          <tr id="schedule-heading">
+            <th scope="col">节次 / 时间</th>
+          </tr>
+        </thead>
+        <tbody id="schedule-rows"></tbody>
+      </table>
+      <div class="mobile-schedule" id="mobile-schedule"></div>
+
+      <div class="evening">
+        <h3>晚间节次</h3>
+        <p id="evening-periods"></p>
+      </div>
+    </section>
+
+    <details class="reference">
+      <summary>白天节次时间</summary>
+      <dl id="period-reference"></dl>
+    </details>
+  </main>
+
+  <dialog id="course-detail" aria-labelledby="detail-title">
+    <div class="detail-header">
+      <div><h2 id="detail-title"></h2><p class="detail-class" id="detail-class"></p></div>
+      <form method="dialog"><button class="close-button" type="submit" aria-label="关闭课程详情">×</button></form>
+    </div>
+    <dl class="detail-list">
+      <dt>上课时间</dt><dd id="detail-time"></dd>
+      <dt>上课地点</dt><dd id="detail-room"></dd>
+      <dt>任课教师</dt><dd id="detail-teacher"></dd>
+      <dt>开课周次</dt><dd id="detail-weeks"></dd>
+    </dl>
+  </dialog>
+
+  <noscript><p class="wrap">请在浏览器中启用 JavaScript 查看课表。</p></noscript>
+
+  <script src="src/data/schedule.js" defer></script>
+  <script src="src/schedule-model.js" defer></script>
+  <script src="src/app.js" defer></script>
+</body>
+</html>
