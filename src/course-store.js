@@ -4,67 +4,49 @@ function createCourseStore(storage, schedule) {
   const version = 1;
   const invalidData = '本地课表数据格式有误，原有数据已保留。';
   const defaults = new Map(schedule.courses.map(course => [course.id, normalizeCourse(course)]));
+  const restoreCheckpoints = new WeakMap();
 
-  function normalizeCourse(course) {
-    return {
-      id: course.id,
-      name: course.name.trim(),
-      group: (course.group ?? '').trim(),
-      teacher: (course.teacher ?? '').trim(),
-      room: (course.room ?? '').trim(),
-      day: course.day,
-      start: course.start,
-      end: course.end,
-      firstWeek: course.firstWeek,
-      lastWeek: course.lastWeek,
-      theme: course.theme ?? 'custom',
-      arranged: course.arranged ?? false,
-    };
-  }
+  class InvalidCourseStateError extends Error {}
 
-  function validId(id) {
-    return typeof id === 'string' && id.length > 0 && id === id.trim();
-  }
-
-  function validMetadata(course) {
-    return course && validId(course.id)
-      && (course.theme === undefined || (typeof course.theme === 'string' && /^[a-z][a-z0-9-]*$/.test(course.theme)))
-      && (course.arranged === undefined || typeof course.arranged === 'boolean');
-  }
-
-  function readState() {
-    let raw;
+  function readStorage() {
     try {
-      raw = storage.getItem(COURSE_STORAGE_KEY);
+      return storage.getItem(COURSE_STORAGE_KEY);
     } catch {
       throw new Error('无法读取本地课表，请检查浏览器的本地存储设置。');
     }
+  }
+
+  function parseState(raw) {
     if (raw === null) return { version, edits: [], deletedIds: [] };
 
     let state;
     try {
       state = JSON.parse(raw);
     } catch {
-      throw new Error(invalidData);
+      throw new InvalidCourseStateError(invalidData);
     }
 
-    if (!state || typeof state.version !== 'number') throw new Error(invalidData);
-    if (state.version !== version) throw new Error('本地课表数据版本暂不受支持，原有数据已保留。');
+    if (!state || typeof state.version !== 'number') throw new InvalidCourseStateError(invalidData);
+    if (state.version !== version) throw new InvalidCourseStateError('本地课表数据版本暂不受支持，原有数据已保留。');
     const { edits, deletedIds } = state;
-    if (!Array.isArray(edits) || !Array.isArray(deletedIds) || !deletedIds.every(validId)) {
-      throw new Error(invalidData);
+    if (!Array.isArray(edits) || !Array.isArray(deletedIds) || !deletedIds.every(isCourseId)) {
+      throw new InvalidCourseStateError(invalidData);
     }
 
     const occupiedIds = new Set(deletedIds);
-    if (occupiedIds.size !== deletedIds.length) throw new Error(invalidData);
+    if (occupiedIds.size !== deletedIds.length) throw new InvalidCourseStateError(invalidData);
     for (const course of edits) {
-      if (!validMetadata(course) || occupiedIds.has(course.id) || validateCourse(course, [], schedule)) {
-        throw new Error(invalidData);
+      if (!hasValidCourseMetadata(course) || occupiedIds.has(course.id) || validateCourse(course, [], schedule)) {
+        throw new InvalidCourseStateError(invalidData);
       }
       occupiedIds.add(course.id);
     }
 
     return { version, edits: edits.map(normalizeCourse), deletedIds };
+  }
+
+  function readState() {
+    return parseState(readStorage());
   }
 
   function mergeCourses({ edits, deletedIds }) {
@@ -100,7 +82,7 @@ function createCourseStore(storage, schedule) {
     },
 
     save(course, expectedCourse = null) {
-      if (!validMetadata(course)) throw new Error('课程标识或属性无效。');
+      if (!hasValidCourseMetadata(course)) throw new Error('课程标识或属性无效。');
       const state = readState();
       const courses = mergeCourses(state);
       if (expectedCourse) {
@@ -126,6 +108,36 @@ function createCourseStore(storage, schedule) {
       state.edits = state.edits.filter(course => course.id !== id);
       if (defaults.has(id)) state.deletedIds.push(id);
       return writeState(state);
+    },
+
+    prepareRestore() {
+      const raw = readStorage();
+      let courseCount = null;
+      try {
+        courseCount = mergeCourses(parseState(raw)).length;
+      } catch (error) {
+        if (!(error instanceof InvalidCourseStateError)) throw error;
+      }
+      const checkpoint = Object.freeze({ courseCount });
+      restoreCheckpoints.set(checkpoint, raw);
+      return checkpoint;
+    },
+
+    replace(replacement, checkpoint) {
+      validateCourseSnapshot(replacement, schedule);
+      const raw = readStorage();
+      if (checkpoint === undefined) {
+        parseState(raw);
+      } else if (!restoreCheckpoints.has(checkpoint) || restoreCheckpoints.get(checkpoint) !== raw) {
+        throw new Error('本地课表已变更，请重新选择备份文件后再恢复。');
+      }
+      const courses = replacement.map(normalizeCourse);
+      const restoredIds = new Set(courses.map(course => course.id));
+      return writeState({
+        version,
+        edits: courses.filter(course => !sameCourse(course, defaults.get(course.id))),
+        deletedIds: [...defaults.keys()].filter(id => !restoredIds.has(id)),
+      });
     },
   };
 }

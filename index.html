@@ -15,6 +15,7 @@
         <span id="school-name"></span>
       </div>
       <div class="topbar-actions">
+        <button class="secondary-button backup-button" id="backup-courses" type="button" aria-label="备份与恢复" title="备份与恢复"><span class="backup-icon" aria-hidden="true"></span><span class="backup-label">备份<span class="backup-label-extension">与恢复</span></span></button>
         <button class="print-button" id="print-schedule" type="button"><span class="print-icon" aria-hidden="true"></span><span class="print-label">打印课表</span></button>
         <button class="primary-button" id="new-course" type="button"><span class="plus-icon" aria-hidden="true"></span>新增课程</button>
       </div>
@@ -135,12 +136,42 @@
     </div>
   </dialog>
 
+  <dialog class="backup-dialog" id="course-backup-dialog" aria-labelledby="backup-title">
+    <div class="detail-header">
+      <h2 id="backup-title">备份与恢复</h2>
+      <button class="close-button" id="close-backup" type="button" aria-label="关闭备份与恢复">×</button>
+    </div>
+    <div class="backup-options">
+      <div class="backup-option">
+        <div><h3>导出备份</h3><p>将全部课程保存为 JSON 文件。</p></div>
+        <button class="primary-button" id="export-courses" type="button">下载 JSON</button>
+      </div>
+      <div class="backup-option">
+        <div><h3>导入备份</h3><p>使用已有的 JSON 文件恢复课表。</p></div>
+        <button class="secondary-button" id="pick-backup" type="button">选择文件</button>
+        <input id="import-courses" type="file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <p class="backup-status" id="backup-status" role="status" hidden></p>
+    <p class="form-error" id="backup-error" role="alert" tabindex="-1" hidden></p>
+    <section class="backup-review" id="backup-review" aria-labelledby="backup-review-title" hidden>
+      <h3 id="backup-review-title">确认恢复课表</h3>
+      <p id="backup-summary" tabindex="-1"></p>
+      <div class="dialog-actions">
+        <button class="secondary-button" id="cancel-restore" type="button">取消导入</button>
+        <button class="primary-button" id="confirm-restore" type="button">确认恢复</button>
+      </div>
+    </section>
+  </dialog>
+
   <noscript><p class="wrap">请在浏览器中启用 JavaScript 查看课表。</p></noscript>
 
   <script src="src/data/schedule.js" defer></script>
   <script src="src/schedule-model.js" defer></script>
+  <script src="src/course-backup.js" defer></script>
   <script src="src/course-store.js" defer></script>
   <script src="src/course-editor.js" defer></script>
+  <script src="src/backup-dialog.js" defer></script>
   <script src="src/app.js" defer></script>
 </body>
 </html>

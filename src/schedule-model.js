@@ -36,6 +36,33 @@ function formatWeekRange(firstWeek, lastWeek = firstWeek, { compact = false } = 
   return compact ? `${range}周` : `第 ${range} 周`;
 }
 
+function isCourseId(id) {
+  return typeof id === 'string' && id.length > 0 && id === id.trim();
+}
+
+function hasValidCourseMetadata(course) {
+  return Boolean(course && isCourseId(course.id)
+    && (course.theme === undefined || (typeof course.theme === 'string' && /^[a-z][a-z0-9-]*$/.test(course.theme)))
+    && (course.arranged === undefined || typeof course.arranged === 'boolean'));
+}
+
+function normalizeCourse(course) {
+  return {
+    id: course.id,
+    name: course.name.trim(),
+    group: (course.group ?? '').trim(),
+    teacher: (course.teacher ?? '').trim(),
+    room: (course.room ?? '').trim(),
+    day: course.day,
+    start: course.start,
+    end: course.end,
+    firstWeek: course.firstWeek,
+    lastWeek: course.lastWeek,
+    theme: course.theme ?? 'custom',
+    arranged: course.arranged ?? false,
+  };
+}
+
 function validateCourse(draft, courses, schedule) {
   const { id, name, day, start, end, firstWeek, lastWeek } = draft;
   if (typeof name !== 'string' || !name.trim()) return '请输入课程名称。';

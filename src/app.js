@@ -17,8 +17,23 @@
     schedule: scheduleData,
     store,
     getWeek: () => Number(weekPicker.value),
+    withCourseWrite,
     onChange: applyCourseChange,
   });
+  setupBackupDialog({
+    store,
+    schedule: scheduleData,
+    withCourseWrite,
+    onRestore: restored => {
+      weekPicker.value = '0';
+      applyCourseChange(restored, `已恢复课表，共 ${restored.length} 门课程。`, undefined, byId('backup-courses'));
+    },
+  });
+
+  function withCourseWrite(action) {
+    // Keep course writes ordered across tabs where the browser supports origin-scoped locks.
+    return navigator.locks ? navigator.locks.request(COURSE_STORAGE_KEY, action) : action();
+  }
 
   function createElement(tag, className, content) {
     const element = document.createElement(tag);
@@ -146,12 +161,12 @@
     courseStatus.classList.toggle('course-status-error', isError);
   }
 
-  function applyCourseChange(savedCourses, message, focusId) {
+  function applyCourseChange(savedCourses, message, focusId, fallback = byId('new-course')) {
     courses = savedCourses;
     selectWeek(Number(weekPicker.value));
     const cards = document.querySelectorAll('[data-course-id]');
     const visibleCard = Array.from(cards).find(card => card.dataset.courseId === focusId && card.getClientRects().length);
-    (visibleCard ?? byId('new-course')).focus();
+    (visibleCard ?? fallback).focus();
     showStatus(message);
   }
 

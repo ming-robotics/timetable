@@ -1,4 +1,4 @@
-function setupCourseEditor({ schedule, store, getWeek, onChange }) {
+function setupCourseEditor({ schedule, store, getWeek, withCourseWrite, onChange }) {
   const byId = id => document.getElementById(id);
   const detail = byId('course-detail');
   const editor = byId('course-editor');
@@ -60,8 +60,7 @@ function setupCourseEditor({ schedule, store, getWeek, onChange }) {
 
     let courses;
     try {
-      // Serialize read/validate/write across tabs when the browser offers origin-scoped locks.
-      courses = navigator.locks ? await navigator.locks.request(COURSE_STORAGE_KEY, action) : action();
+      courses = await withCourseWrite(action);
     } catch (error) {
       errorOutput.textContent = error.message;
       errorOutput.hidden = false;

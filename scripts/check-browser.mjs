@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -111,7 +111,7 @@ async function withChrome(executable, check) {
     socket = new WebSocket(page.webSocketDebuggerUrl);
     await once(socket, 'open', { signal: AbortSignal.timeout(5000) });
     protocol = devtools(socket);
-    await check(protocol);
+    return await check(protocol);
   } finally {
     if (protocol && socket.readyState === WebSocket.OPEN) await protocol.call('Browser.close').catch(() => {});
     socket?.close();
@@ -122,7 +122,7 @@ async function withChrome(executable, check) {
   }
 }
 
-async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
+async function preparePage({ call, evaluate, navigate, events }, url, width, height, mobile = false) {
   const errors = [];
   const requests = [];
   events.addEventListener('Runtime.exceptionThrown', ({ detail }) => errors.push(detail.exceptionDetails.text));
@@ -153,8 +153,52 @@ async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
   const visibleCourses = () => evaluate(() => [...document.querySelectorAll('.course-title')]
     .filter(node => node.getClientRects().length).map(node => node.textContent));
   const isOpen = selector => evaluate(selector => document.querySelector(selector).open, selector);
-  const saved = () => waitFor(async () => !await isOpen('#course-editor'), '保存后编辑表单应自动关闭。');
+  const isVisible = selector => evaluate(selector => Boolean(document.querySelector(selector)?.getClientRects().length), selector);
   const reload = () => navigate('Page.reload');
+
+  async function openCourse(name) {
+    if (await isOpen('#course-detail')) await click('#course-detail .close-button');
+    await click('.course', name);
+    assert(await isOpen('#course-detail'));
+  }
+
+  function verifyPage() {
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requests, []);
+  }
+
+  await viewport(width, height, mobile);
+  await navigate('Page.navigate', { url });
+  return { click, text, visibleCourses, isOpen, isVisible, reload, viewport, openCourse, verifyPage };
+}
+
+async function downloadBackup({ call, events }, click, directory) {
+  await call('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: directory, eventsEnabled: true });
+  const completed = new Set();
+  const onProgress = ({ detail }) => {
+    if (detail.state === 'completed') completed.add(detail.guid);
+  };
+  events.addEventListener('Browser.downloadProgress', onProgress);
+  try {
+    const began = once(events, 'Browser.downloadWillBegin', { signal: AbortSignal.timeout(5000) });
+    const [download] = await Promise.all([began, click('#export-courses')]);
+    const { guid, suggestedFilename } = download[0].detail;
+    assert.match(suggestedFilename, /\.json$/i);
+    assert.match(guid, /^[a-f0-9-]+$/i);
+    await waitFor(() => completed.has(guid), '没有收到 JSON 备份下载完成事件。');
+    const file = join(directory, 'timetable-export.json');
+    await copyFile(join(directory, guid), file);
+    return file;
+  } finally {
+    events.removeEventListener('Browser.downloadProgress', onProgress);
+  }
+}
+
+async function checkCourseEditing(protocol, url, directory) {
+  const { evaluate } = protocol;
+  const { click, text, visibleCourses, isOpen, reload, viewport, openCourse, verifyPage } =
+    await preparePage(protocol, url, 1440, 900);
+  const saved = () => waitFor(async () => !await isOpen('#course-editor'), '保存后编辑表单应自动关闭。');
 
   async function selectWeek(week) {
     await evaluate(week => {
@@ -178,12 +222,6 @@ async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
     }, values);
   }
 
-  async function openCourse(name) {
-    if (await isOpen('#course-detail')) await click('#course-detail .close-button');
-    await click('.course', name);
-    assert(await isOpen('#course-detail'));
-  }
-
   async function askToDelete(name) {
     await openCourse(name);
     await click('#delete-course');
@@ -192,8 +230,7 @@ async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
 
   const newName = '课程编辑回归测试';
   const editedName = '更新后的晚间课程';
-  await viewport(1440, 900);
-  await navigate('Page.navigate', { url });
+  const deletedName = '工程英语';
   assert.equal((await visibleCourses()).length, 8);
 
   await click('#new-course');
@@ -246,12 +283,6 @@ async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
   assert(!(await isOpen('#course-delete')));
   await reload();
   assert((await visibleCourses()).includes(editedName));
-  await askToDelete(editedName);
-  await click('#confirm-delete');
-  await waitFor(async () => !(await visibleCourses()).includes(editedName), '确认后应删除课程。');
-  await reload();
-  assert.equal((await visibleCourses()).length, 8);
-  assert(!(await visibleCourses()).includes(editedName));
 
   await openCourse('机器学习');
   await click('#edit-course');
@@ -261,14 +292,108 @@ async function checkCourseEditing({ call, evaluate, navigate, events }, url) {
   await reload();
   await openCourse('机器学习');
   assert.equal(await text('#detail-room'), '本地修改教室');
-  await askToDelete('机器学习');
+  await askToDelete(deletedName);
   await click('#confirm-delete');
-  await waitFor(async () => !(await visibleCourses()).includes('机器学习'), '确认后应删除预置课程。');
+  await waitFor(async () => !(await visibleCourses()).includes(deletedName), '确认后应删除预置课程。');
+  await reload();
+  assert.equal((await visibleCourses()).length, 8);
+  assert(!(await visibleCourses()).includes(deletedName));
+
+  await selectWeek(16);
+  assert(!(await visibleCourses()).includes(editedName));
+  await click('#backup-courses');
+  assert(await isOpen('#course-backup-dialog'));
+  const backupFile = await downloadBackup(protocol, click, directory);
+  const backup = JSON.parse(await readFile(backupFile, 'utf8'));
+  assert.equal(backup.format, 'jxnu-timetable-backup');
+  assert.equal(backup.version, 1);
+  assert.equal(backup.courses.length, 8);
+  assert(backup.courses.some(course => course.name === editedName && course.teacher === '更新教师'));
+  assert(backup.courses.some(course => course.name === '机器学习' && course.room === '本地修改教室'));
+  assert(!backup.courses.some(course => course.name === deletedName));
+  await click('#close-backup');
+
+  await selectWeek(0);
+  await askToDelete(editedName);
+  await click('#confirm-delete');
+  await waitFor(async () => !(await visibleCourses()).includes(editedName), '确认后应删除课程。');
   await reload();
   assert.equal((await visibleCourses()).length, 7);
-  assert(!(await visibleCourses()).includes('机器学习'));
-  assert.deepEqual(errors, []);
-  assert.deepEqual(requests, []);
+  assert(!(await visibleCourses()).includes(editedName));
+  verifyPage();
+  return { backupFile, editedName, deletedName };
+}
+
+async function checkCourseRestoration(protocol, url, { backupFile, editedName, deletedName }, invalidFile) {
+  const { call, evaluate } = protocol;
+  const { click, text, visibleCourses, isOpen, isVisible, reload, openCourse, verifyPage } =
+    await preparePage(protocol, url, 1440, 900);
+
+  async function selectBackup(file) {
+    const { root } = await call('DOM.getDocument');
+    const { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector: '#import-courses' });
+    assert(nodeId, '找不到备份文件选择控件。');
+    await call('DOM.setFileInputFiles', { nodeId, files: [file] });
+  }
+
+  async function assertOriginalCourses() {
+    const names = await visibleCourses();
+    assert.equal(names.length, 8);
+    assert(names.includes(deletedName));
+    assert(!names.includes(editedName));
+  }
+
+  async function assertRestoredCourses() {
+    await reload();
+    assert.equal((await visibleCourses()).length, 8);
+    assert(!(await visibleCourses()).includes(deletedName));
+    await openCourse(editedName);
+    assert.match(await text('#detail-time'), /星期二.*19:00–21:20/);
+    assert.equal(await text('#detail-teacher'), '更新教师');
+    await openCourse('机器学习');
+    assert.equal(await text('#detail-room'), '本地修改教室');
+  }
+
+  await assertOriginalCourses();
+  await click('#backup-courses');
+  assert(await isOpen('#course-backup-dialog'));
+  await selectBackup(invalidFile);
+  await waitFor(() => isVisible('#backup-error'), '导入无效 JSON 时应提示错误。');
+  assert(!(await isVisible('#backup-review')));
+  await assertOriginalCourses();
+
+  await selectBackup(backupFile);
+  await waitFor(() => isVisible('#backup-review'), '导入有效备份后应先展示恢复确认。');
+  assert.match(await text('#backup-review'), /8\s*门/);
+  await assertOriginalCourses();
+  await click('#cancel-restore');
+  assert(!(await isVisible('#backup-review')));
+  await assertOriginalCourses();
+
+  await reload();
+  await assertOriginalCourses();
+  await click('#backup-courses');
+  await selectBackup(backupFile);
+  await waitFor(() => isVisible('#backup-review'), '取消后应能再次选择同一备份。');
+  await click('#confirm-restore');
+  await waitFor(async () => (await visibleCourses()).includes(editedName), '确认后应恢复备份中的课程。');
+  await assertRestoredCourses();
+
+  const malformedStorage = '{ local data is unreadable';
+  const storageKey = 'jxnu-timetable:courses';
+  await evaluate((key, value) => localStorage.setItem(key, value), storageKey, malformedStorage);
+  await reload();
+  await assertOriginalCourses();
+  await click('#backup-courses');
+  await selectBackup(backupFile);
+  await waitFor(() => isVisible('#backup-review'), '本地存储损坏时也应显示备份恢复确认。');
+  assert.match(await text('#backup-review'), /无法读取|无法解析/);
+  assert.equal(await evaluate(key => localStorage.getItem(key), storageKey), malformedStorage);
+  await assertOriginalCourses();
+  await click('#confirm-restore');
+  await waitFor(async () => (await visibleCourses()).includes(editedName), '确认后应使用备份修复本地课表。');
+  await assertRestoredCourses();
+  verifyPage();
 }
 
 const chrome = findChrome();
@@ -277,6 +402,16 @@ for (const entry of entries) {
   const file = resolve(entry);
   assert(existsSync(file), `找不到课表文件 ${file}`);
   const url = pathToFileURL(file).href;
-  await withChrome(chrome, protocol => checkCourseEditing(protocol, url));
-  console.log(`已验证新增、编辑、删除、冲突检测与刷新恢复（${entry}）`);
+  const temporaryRoot = resolve(tmpdir());
+  const directory = await mkdtemp(join(temporaryRoot, 'schedule-backup-'));
+  assert.equal(dirname(resolve(directory)), temporaryRoot);
+  try {
+    const backup = await withChrome(chrome, protocol => checkCourseEditing(protocol, url, directory));
+    const invalidFile = join(directory, 'invalid.json');
+    await writeFile(invalidFile, '{ invalid', 'utf8');
+    await withChrome(chrome, protocol => checkCourseRestoration(protocol, url, backup, invalidFile));
+  } finally {
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+  console.log(`已验证课程编辑、刷新保留、JSON 导出和跨浏览器配置恢复（${entry}）`);
 }

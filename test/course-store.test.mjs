@@ -7,6 +7,7 @@ const browser = createContext();
 const scripts = await Promise.all([
   readFile(new URL('../src/data/schedule.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/schedule-model.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/course-backup.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/course-store.js', import.meta.url), 'utf8'),
 ]);
 for (const script of scripts) runInContext(script, browser);
@@ -150,6 +151,7 @@ test('corrupt or unsupported storage is reported without discarding stored entri
     const store = createCourseStore(storage, scheduleData);
     assert.throws(() => store.load(), /本地课表数据/);
     assert.throws(() => store.save(newCourse), /本地课表数据/);
+    assert.throws(() => store.replace([]), /本地课表数据/);
     assert.equal(storage.getItem(COURSE_STORAGE_KEY), record);
   }
 });
@@ -164,6 +166,105 @@ test('blocked and failed storage operations report an error while retaining save
   assert.throws(() => store.remove(original), /无法保存到本地/);
   assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
   assert.equal(store.load().length, scheduleData.courses.length + 1);
+  const checkpoint = store.prepareRestore();
   storage.getItem = () => { throw new Error('blocked'); };
   assert.throws(() => store.load(), /无法读取本地课表/);
+  assert.throws(() => store.prepareRestore(), /无法读取本地课表/);
+  assert.throws(() => store.replace([], checkpoint), /无法读取本地课表/);
+});
+
+test('restoring an edited timetable replaces the destination in one write and survives reopening', () => {
+  const source = createCourseStore(memoryStorage(), scheduleData);
+  const [changed, missing, retained] = source.load();
+  source.save({ ...changed, teacher: '备份中的教师' }, changed);
+  source.remove(missing);
+  const backup = source.save({ ...newCourse, room: '备份中的教室' });
+  const storage = memoryStorage();
+  const target = createCourseStore(storage, scheduleData);
+  target.remove(retained);
+  target.save({ ...newCourse, id: 'local-target-only' });
+
+  const write = storage.setItem;
+  let writes = 0;
+  storage.setItem = (key, value) => {
+    writes++;
+    write(key, value);
+  };
+  const checkpoint = target.prepareRestore();
+  assert.equal(checkpoint.courseCount, target.load().length);
+  assert.equal(writes, 0);
+  const restored = target.replace(backup, checkpoint);
+  assert.deepEqual(restored, backup);
+  assert.equal(writes, 1);
+  assert.deepEqual(createCourseStore(storage, scheduleData).load(), backup);
+  const state = JSON.parse(storage.getItem(COURSE_STORAGE_KEY));
+  assert.deepEqual(state.edits.map(course => course.id), [changed.id, newCourse.id]);
+  assert.deepEqual(state.deletedIds, [missing.id]);
+});
+
+test('restoring an empty backup persists an empty timetable', () => {
+  const storage = memoryStorage();
+  const store = createCourseStore(storage, scheduleData);
+  const checkpoint = store.prepareRestore();
+  assert.equal(checkpoint.courseCount, scheduleData.courses.length);
+  assert.equal(store.replace([], checkpoint).length, 0);
+  assert.equal(createCourseStore(storage, scheduleData).load().length, 0);
+});
+
+test('restoration rejects an outdated preview after a concurrent edit', () => {
+  const storage = memoryStorage();
+  const store = createCourseStore(storage, scheduleData);
+  const preview = store.prepareRestore();
+  const [original] = store.load();
+  const afterEdit = createCourseStore(storage, scheduleData).save({ ...original, name: '其他标签页已修改' }, original);
+  const saved = storage.getItem(COURSE_STORAGE_KEY);
+  assert.throws(() => store.replace([], preview), /本地课表已变更/);
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
+  assert.deepEqual(store.load(), afterEdit);
+});
+
+test('a confirmed restore can replace malformed or unsupported local data', () => {
+  for (const invalid of ['{', JSON.stringify({ version: 2, edits: [], deletedIds: [] })]) {
+    const storage = memoryStorage();
+    storage.setItem(COURSE_STORAGE_KEY, invalid);
+    const store = createCourseStore(storage, scheduleData);
+    const checkpoint = store.prepareRestore();
+    assert.equal(checkpoint.courseCount, null);
+    assert.equal(storage.getItem(COURSE_STORAGE_KEY), invalid);
+
+    assert.throws(() => store.replace([{ ...newCourse, day: 100 }], checkpoint));
+    assert.equal(storage.getItem(COURSE_STORAGE_KEY), invalid);
+    assert.throws(() => store.replace([newCourse]), /本地课表数据/);
+    assert.throws(() => store.replace([newCourse], { courseCount: null }), /本地课表已变更/);
+    assert.equal(storage.getItem(COURSE_STORAGE_KEY), invalid);
+
+    const restored = store.replace([newCourse], checkpoint);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].name, newCourse.name);
+    assert.deepEqual(createCourseStore(storage, scheduleData).load(), restored);
+  }
+});
+
+test('a new corrupt local value invalidates a previous checkpoint', () => {
+  const storage = memoryStorage();
+  storage.setItem(COURSE_STORAGE_KEY, '{');
+  const store = createCourseStore(storage, scheduleData);
+  const checkpoint = store.prepareRestore();
+  storage.setItem(COURSE_STORAGE_KEY, 'null');
+  assert.throws(() => store.replace([], checkpoint), /本地课表已变更/);
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), 'null');
+});
+
+test('invalid backups or failed writes leave the existing timetable intact', () => {
+  const storage = memoryStorage();
+  const store = createCourseStore(storage, scheduleData);
+  const current = store.save(newCourse);
+  const saved = storage.getItem(COURSE_STORAGE_KEY);
+  const checkpoint = store.prepareRestore();
+  assert.throws(() => store.replace([current[0], current[0]], checkpoint));
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
+  storage.setItem = () => { throw new Error('quota'); };
+  assert.throws(() => store.replace([], checkpoint), /无法保存到本地/);
+  assert.equal(storage.getItem(COURSE_STORAGE_KEY), saved);
+  assert.deepEqual(store.load(), current);
 });
