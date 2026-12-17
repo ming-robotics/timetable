@@ -4,15 +4,35 @@
   const weekPicker = byId('week-picker');
   const previousWeek = byId('previous-week');
   const nextWeek = byId('next-week');
+  const returnToCurrentWeek = byId('return-current-week');
+  const semesterStatus = byId('semester-status');
+  const scheduleHeading = byId('schedule-heading');
   const scheduleRows = byId('schedule-rows');
   const mobileSchedule = byId('mobile-schedule');
   const courseDetail = byId('course-detail');
   const courseStatus = byId('course-status');
-  const store = createCourseStore({
+  const browserStorage = {
     getItem: key => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
-  }, scheduleData);
+    removeItem: key => localStorage.removeItem(key),
+  };
+  const store = createCourseStore(browserStorage, scheduleData);
+  const semesterStore = createSemesterStore(browserStorage);
   let courses = scheduleData.courses;
+  let semesterMonday = '';
+  let semesterError = '';
+  let campusDate = getCampusDate();
+  let manualWeek = null;
+
+  setupSemesterDialog({
+    store: semesterStore,
+    onChange: saved => {
+      semesterMonday = saved;
+      semesterError = '';
+      manualWeek = null;
+      renderSchedule();
+    },
+  });
   const setDetailCourse = setupCourseEditor({
     schedule: scheduleData,
     store,
@@ -25,7 +45,7 @@
     schedule: scheduleData,
     withCourseWrite,
     onRestore: restored => {
-      weekPicker.value = '0';
+      manualWeek = null;
       applyCourseChange(restored, `已恢复课表，共 ${restored.length} 门课程。`, undefined, byId('backup-courses'));
     },
   });
@@ -53,20 +73,31 @@
     courseDetail.showModal();
   }
 
-  function courseCard(course, showTime = false) {
+  function courseCard(course, { showTime = false, isToday = false } = {}) {
     const card = createElement('button', `course ${course.theme}`);
     const weeks = formatWeekRange(course.firstWeek, course.lastWeek);
     const time = getCourseTime(periods, course, evening);
     card.type = 'button';
     card.dataset.courseId = course.id;
     const description = [course.name, course.group, `${weekdays[course.day]} ${time}`, course.room, course.teacher, weeks];
+    if (isToday) {
+      card.classList.add('course-today');
+      description.unshift('今天的课程');
+    }
     card.setAttribute('aria-label', `${description.filter(Boolean).join('，')}。查看课程详情`);
     const metadata = createElement('span', 'course-meta');
     metadata.append(
       createElement('span', '', [course.teacher, course.group].filter(Boolean).join(' · ')),
       createElement('span', 'course-weeks', formatWeekRange(course.firstWeek, course.lastWeek, { compact: true })),
     );
-    card.append(createElement('span', 'course-title', course.name));
+    const title = createElement('span', 'course-title', course.name);
+    if (isToday) {
+      const heading = createElement('span', 'course-today-heading');
+      heading.append(title, createElement('span', 'today-badge', '今天'));
+      card.append(heading);
+    } else {
+      card.append(title);
+    }
     if (showTime) {
       card.append(createElement('span', 'course-slot', `${formatPeriodRange(course.start, course.end)} · ${time}`));
     }
@@ -76,17 +107,45 @@
     return card;
   }
 
-  function courseCell(group, isEvening = false) {
+  function courseCell(group, todayDay, isEvening = false) {
     if (!group?.courses.length) return document.createElement('td');
     const cell = createElement('td', 'course-cell');
     if (!isEvening) cell.rowSpan = group.end - group.start + 1;
     const showTime = isEvening || group.courses.length > 1;
     cell.style.setProperty('--course-span', showTime ? 1 : cell.rowSpan);
-    for (const course of group.courses) cell.append(courseCard(course, showTime));
+    for (const course of group.courses) {
+      cell.append(courseCard(course, { showTime, isToday: course.day === todayDay }));
+    }
     return cell;
   }
 
-  function renderGrid(visibleCourses) {
+  function shortDate(date) {
+    const [, month, day] = date.split('-').map(Number);
+    return `${month}月${day}日`;
+  }
+
+  function weekdayHeading(tag, day, dates, todayDay) {
+    const heading = createElement(tag, '', weekdays[day]);
+    if (dates[day]) {
+      const date = createElement('time', 'schedule-date', shortDate(dates[day]));
+      date.dateTime = dates[day];
+      heading.append(' ', date);
+    }
+    if (day === todayDay) {
+      heading.classList.add('weekday-today');
+      heading.setAttribute('aria-current', 'date');
+    }
+    return heading;
+  }
+
+  function renderGrid(visibleCourses, dates, todayDay) {
+    const headings = weekdays.map((_, day) => {
+      const heading = weekdayHeading('th', day, dates, todayDay);
+      heading.scope = 'col';
+      return heading;
+    });
+    scheduleHeading.replaceChildren(scheduleHeading.firstElementChild, ...headings);
+
     const byDay = weekdays.map((_, day) => visibleCourses.filter(course => course.day === day));
     const daytimeGroups = byDay.map(dailyCourses =>
       groupCoursesByPeriod(dailyCourses.filter(course => isDaytimeRange(periods, course))));
@@ -101,7 +160,7 @@
 
       for (const dayGroups of daytimeGroups) {
         const group = dayGroups.find(item => item.start <= number && item.end >= number);
-        if (!group || group.start === number) row.append(courseCell(group));
+        if (!group || group.start === number) row.append(courseCell(group, todayDay));
       }
       return row;
     });
@@ -111,16 +170,16 @@
       const row = createElement('tr', 'session-start');
       const timeCell = createElement('th', 'period', '晚间课程');
       timeCell.scope = 'row';
-      row.append(timeCell, ...eveningGroups.map(dailyCourses => courseCell({ courses: dailyCourses }, true)));
+      row.append(timeCell, ...eveningGroups.map(dailyCourses => courseCell({ courses: dailyCourses }, todayDay, true)));
       rows.push(row);
     }
     scheduleRows.replaceChildren(...rows);
   }
 
-  function renderMobile(visibleCourses) {
-    const sections = weekdays.map((weekday, day) => {
+  function renderMobile(visibleCourses, dates, todayDay) {
+    const sections = weekdays.map((_, day) => {
       const section = document.createElement('section');
-      section.append(createElement('h3', '', weekday));
+      section.append(weekdayHeading('h3', day, dates, todayDay));
       const dailyCourses = visibleCourses.filter(course => course.day === day);
 
       for (const course of dailyCourses) {
@@ -130,7 +189,7 @@
           createElement('strong', '', getCourseTime(periods, course, evening)),
           createElement('span', '', formatPeriodRange(course.start, course.end)),
         );
-        session.append(time, courseCard(course));
+        session.append(time, courseCard(course, { isToday: day === todayDay }));
         section.append(session);
       }
       if (dailyCourses.length === 0) section.append(createElement('p', 'no-courses', '当天无课'));
@@ -139,7 +198,28 @@
     mobileSchedule.replaceChildren(...sections);
   }
 
-  function selectWeek(week) {
+  function renderSemesterStatus(position, week) {
+    let message = semesterError || '设置第 1 周的周一，打开时自动定位教学周。';
+    if (position.state === 'active') {
+      const hasCoursesToday = courses.some(course =>
+        course.day === position.day && course.firstWeek <= position.week && course.lastWeek >= position.week);
+      message = `今天 ${shortDate(campusDate)} · ${formatWeekRange(position.week)}`;
+      if (!hasCoursesToday) message += ' · 今日无课';
+    } else if (position.state === 'before') {
+      message = `学期尚未开始 · 第 1 周从 ${semesterMonday} 起`;
+    } else if (position.state === 'after') {
+      message = '本学期已结束';
+    }
+    if (semesterStatus.textContent !== message) semesterStatus.textContent = message;
+    semesterStatus.classList.toggle('semester-status-error', Boolean(semesterError));
+    returnToCurrentWeek.hidden = position.week === null || position.week === week;
+  }
+
+  function renderSchedule() {
+    const position = getSemesterPosition(semesterMonday, campusDate, weekCount);
+    const week = manualWeek ?? position.week ?? 0;
+    const todayDay = week === position.week ? position.day : null;
+    const dates = week && semesterMonday ? getSemesterWeekDates(semesterMonday, week) : [];
     const visibleCourses = getCoursesForWeek(courses, week);
     const label = week === 0 ? '全部周次' : formatWeekRange(week);
     weekPicker.value = String(week);
@@ -148,11 +228,24 @@
     previousWeek.setAttribute('aria-label', week === 1 ? '返回全部周次' : '上一周');
     nextWeek.setAttribute('aria-label', week === 0 ? '查看第 1 周' : '下一周');
     byId('course-count').textContent = visibleCourses.length;
-    byId('course-count-label').textContent = week === 0 ? '全部课程' : '本周课程';
+    byId('course-count-label').textContent = week === 0 ? '全部课程' : week === position.week ? '本周课程' : '该周课程';
     byId('week-status').textContent = `${label}，共 ${visibleCourses.length} 门课程`;
     byId('print-week').textContent = label;
-    renderGrid(visibleCourses);
-    renderMobile(visibleCourses);
+    renderSemesterStatus(position, week);
+    renderGrid(visibleCourses, dates, todayDay);
+    renderMobile(visibleCourses, dates, todayDay);
+  }
+
+  function selectWeek(week) {
+    manualWeek = week;
+    renderSchedule();
+  }
+
+  function refreshCampusDate() {
+    const date = getCampusDate();
+    if (date === campusDate) return;
+    campusDate = date;
+    renderSchedule();
   }
 
   function showStatus(message, isError = false) {
@@ -163,7 +256,7 @@
 
   function applyCourseChange(savedCourses, message, focusId, fallback = byId('new-course')) {
     courses = savedCourses;
-    selectWeek(Number(weekPicker.value));
+    renderSchedule();
     const cards = document.querySelectorAll('[data-course-id]');
     const visibleCard = Array.from(cards).find(card => card.dataset.courseId === focusId && card.getClientRects().length);
     (visibleCard ?? fallback).focus();
@@ -177,7 +270,16 @@
     } catch (error) {
       showStatus(error.message, true);
     }
-    selectWeek(Number(weekPicker.value));
+  }
+
+  function loadLocalSemester() {
+    try {
+      semesterMonday = semesterStore.load();
+      semesterError = '';
+    } catch (error) {
+      semesterMonday = '';
+      semesterError = error.message;
+    }
   }
 
   function setupSchedule() {
@@ -187,13 +289,7 @@
     byId('semester-weeks').textContent = formatWeekRange(1, weekCount);
     byId('selected-credits').textContent = selectedCredits;
 
-    const scheduleHeading = byId('schedule-heading');
     byId('weekday-columns').span = weekdays.length;
-    for (const weekday of weekdays) {
-      const heading = createElement('th', '', weekday);
-      heading.scope = 'col';
-      scheduleHeading.append(heading);
-    }
 
     const periodReference = byId('period-reference');
     periods.forEach(([start, end], index) => {
@@ -218,11 +314,26 @@
     weekPicker.addEventListener('change', () => selectWeek(Number(weekPicker.value)));
     previousWeek.addEventListener('click', () => selectWeek(Number(weekPicker.value) - 1));
     nextWeek.addEventListener('click', () => selectWeek(Number(weekPicker.value) + 1));
+    returnToCurrentWeek.addEventListener('click', () => {
+      manualWeek = null;
+      renderSchedule();
+      weekPicker.focus();
+    });
     byId('print-schedule').addEventListener('click', () => window.print());
     window.addEventListener('storage', event => {
-      if (event.key === COURSE_STORAGE_KEY || event.key === null) loadLocalCourses();
+      const coursesChanged = event.key === COURSE_STORAGE_KEY || event.key === null;
+      const semesterChanged = event.key === SEMESTER_STORAGE_KEY || event.key === null;
+      if (coursesChanged) loadLocalCourses();
+      if (semesterChanged) loadLocalSemester();
+      if (coursesChanged || semesterChanged) renderSchedule();
     });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshCampusDate();
+    });
+    window.setInterval(refreshCampusDate, 60000);
     loadLocalCourses();
+    loadLocalSemester();
+    renderSchedule();
   }
 
   setupSchedule();

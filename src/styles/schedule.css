@@ -202,6 +202,22 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
   padding: 14px 24px;
 }
 .schedule-toolbar h2 { font-size: 19px; letter-spacing: .035em; }
+.semester-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 7px 24px;
+  border-top: 1px solid var(--line);
+  background: #fcfbff;
+}
+.semester-status { flex: 1 1 auto; color: #484266; font-size: 13px; line-height: 1.45; }
+.semester-status-error { color: #832037; }
+.semester-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.semester-actions button { min-height: 31px; padding-inline: 10px; }
+#return-current-week { color: var(--accent); }
+#return-current-week[hidden] { display: none; }
 .week-navigation { display: flex; align-items: center; gap: 5px; }
 .week-arrow, .week-select {
   height: 36px;
@@ -230,6 +246,9 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
   font-weight: 700;
 }
 .schedule-grid thead th:first-child { font-size: 12px; color: var(--muted); }
+.schedule-grid thead th.weekday-today { color: #493480; background: #ebe5fc; }
+.schedule-date { color: var(--muted); font-size: 11px; font-weight: 500; }
+.schedule-grid .schedule-date { display: block; margin-top: 2px; }
 .schedule-grid tr > * + * { border-left: 1px solid var(--line); }
 .schedule-grid tbody th, .schedule-grid td { border-bottom: 1px solid var(--line); }
 .schedule-grid tbody tr { height: var(--row-height); }
@@ -273,6 +292,17 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
   transition: border-color .15s ease, background-color .15s ease;
 }
 .course:hover { border-color: var(--tone-mark); background-color: var(--tone-line); }
+.course.course-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.course-today-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px 6px; }
+.today-badge {
+  padding: 1px 5px 2px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .course-title { font-size: 15px; font-weight: 700; line-height: 1.3; }
 .course-room, .course-meta, .course-slot { font-size: 12px; line-height: 1.4; }
 .course-slot { font-variant-numeric: tabular-nums; }
@@ -387,6 +417,11 @@ dialog::backdrop { background: #20183869; }
 .backup-review p { margin-top: 6px; color: #494367; font-size: 13px; line-height: 1.6; }
 .backup-review .dialog-actions { margin-top: 12px; }
 .backup-dialog button:disabled { opacity: .62; }
+.semester-dialog form { display: grid; gap: 10px; margin-top: 14px; }
+.semester-dialog .dialog-actions { margin-top: 4px; }
+.semester-dialog #clear-semester { margin-inline-end: auto; }
+.semester-dialog #clear-semester:disabled { opacity: .62; }
+#semester-hint { color: var(--muted); font-size: 13px; line-height: 1.45; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 900px) {
@@ -410,6 +445,8 @@ dialog::backdrop { background: #20183869; }
   .schedule { margin-top: 15px; border-radius: 13px; }
   .schedule-toolbar { min-height: 62px; padding: 11px 12px; }
   .schedule-toolbar h2 { font-size: 16px; }
+  .semester-bar { padding-inline: 12px; }
+  .semester-status { font-size: 12px; }
   .course-status { padding-inline: 12px; }
   .week-select { min-width: 100px; }
   .week-arrow { width: 31px; }
@@ -417,6 +454,8 @@ dialog::backdrop { background: #20183869; }
   .mobile-schedule, .reference { display: block; }
   .mobile-schedule section { padding: 0 12px 12px; border-top: 1px solid var(--line); }
   .mobile-schedule h3 { margin: 12px 0 9px; color: #423963; font-size: 14px; }
+  .mobile-schedule h3.weekday-today { color: var(--accent); }
+  .mobile-schedule .schedule-date { margin-inline-start: 8px; }
   .no-courses { color: var(--muted); font-size: 12px; }
   .mobile-session { display: grid; grid-template-columns: 83px minmax(0, 1fr); gap: 6px; align-items: center; }
   .mobile-session + .mobile-session { margin-top: 7px; }
@@ -455,7 +494,7 @@ dialog::backdrop { background: #20183869; }
   body { background: white; }
   .wrap { width: 100%; }
   main.wrap { margin: 0; }
-  .topbar, .hero-stats, .week-navigation, .mobile-schedule, .reference, .course-status, dialog { display: none !important; }
+  .topbar, .hero-stats, .week-navigation, .semester-bar, .mobile-schedule, .reference, .course-status, .today-badge, dialog { display: none !important; }
   .hero { min-height: auto; padding: 0 0 8px; color: var(--ink); background: white; border-radius: 0; box-shadow: none; }
   .hero::before, .hero::after { display: none; }
   h1 { font-size: 24px; }
@@ -465,8 +504,10 @@ dialog::backdrop { background: #20183869; }
   .print-week { display: block; font-size: 12px; }
   .schedule-grid { display: table; }
   .schedule-grid thead th { height: 29px; }
+  .schedule-grid thead th.weekday-today { color: #403a61; background: #f5f3fc; }
   .schedule-grid .course-cell { padding-block: 3px; }
   .course { min-height: max(54px, calc(var(--course-span, 2) * var(--row-height) - 8px)); padding-block: 3px; gap: 2px; }
+  .course.course-today { border-color: var(--tone-line); border-left-color: var(--tone-mark); box-shadow: none; }
   .course-title { font-size: 12px; }
   .course-meta, .course-room, .course-slot { font-size: 10px; }
   .evening { padding-block: 8px; }

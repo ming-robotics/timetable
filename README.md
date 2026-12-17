@@ -2,6 +2,14 @@
 
 保留整个项目目录，双击根目录的 `index.html` 即可在浏览器中离线查看、编辑和打印课表。页面运行期间无网络请求。需要单独分享网页时，可以使用构建生成的 `dist/index.html`。
 
+## 设置学期
+
+1. 点击课表上方的「学期设置」，选择第 1 周的周一日期并保存。这个日期保存在当前浏览器和网页入口中。
+2. 学期内打开课表会按北京时间定位当前教学周。当天开课的课程卡片会标出「今天」。切换到具体教学周时，星期标题会显示对应日期。
+3. 用周次下拉框或箭头查看其他周次，再点「回到本周」返回。刷新或重新打开后会重新定位当前周。
+
+尚未设置日期、开学前或学期结束后，打开时显示「全部周次」。需要重设时可在弹窗中修改日期，也可选择「清除设置」。换浏览器或电脑时，在目标网页的「学期设置」填写同一个日期，课程可以通过下方的 JSON 备份迁移。
+
 ## 在网页上编辑课程
 
 - 点击右上角的「新增课程」填写名称、星期、节次和起止周。教师、班级和地点可以留空。
@@ -29,7 +37,7 @@ node scripts/build.mjs
 
 构建结果为独立的 `dist/index.html`。`dist/` 由 Git 忽略。
 
-可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、实际下载 JSON、在另一个浏览器配置中导入、取消和刷新恢复。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
+可以用 Chrome、Edge 或 Chromium 对两个入口运行浏览器回归检查。脚本使用临时浏览器配置，检查课程编辑、JSON 下载和恢复，并用固定时钟验证学期边界、跨时区周次定位、当天高亮、手动切换及刷新。浏览器安装在自定义位置时，将 `CHROME_PATH` 设为其可执行文件路径。
 
 ```sh
 node scripts/check-browser.mjs index.html dist/index.html
@@ -37,8 +45,9 @@ node scripts/check-browser.mjs index.html dist/index.html
 
 ## 维护课表
 
-- [`src/data/schedule.js`](src/data/schedule.js) 集中存放原始课程、节次时间、原始学分和学期设置。课程 `id` 要唯一，同一门原始课程调整时间时应保留其 ID。`day` 从 0 开始，对应 `weekdays` 的位置。`start` 和 `end` 是从 1 开始的节次，`firstWeek` 和 `lastWeek` 是从 1 开始的教学周，两种范围均包含首尾。
+- [`src/data/schedule.js`](src/data/schedule.js) 集中存放原始课程、节次时间、原始学分和默认学期周数。课程 `id` 要唯一，同一门原始课程调整时间时应保留其 ID。`day` 从 0 开始，对应 `weekdays` 的位置。`start` 和 `end` 是从 1 开始的节次，`firstWeek` 和 `lastWeek` 是从 1 开始的教学周，两种范围均包含首尾。
 - [`src/schedule-model.js`](src/schedule-model.js) 处理周次筛选、时间计算及冲突校验。[`src/course-store.js`](src/course-store.js) 使用 `jxnu-timetable:courses` 保存带版本的修改和删除记录。恢复时会检查本地数据自预览以来是否有变化，再一次性写入结果。
+- [`src/semester-model.js`](src/semester-model.js) 按 `Asia/Shanghai` 取今天的日期，再按日历天计算教学周。第 1 周周一至最后一周周日均计入学期。[`src/semester-store.js`](src/semester-store.js) 在 `jxnu-timetable:semester` 保存 `YYYY-MM-DD` 日期，由 [`src/semester-dialog.js`](src/semester-dialog.js) 管理设置界面。
 - [`src/course-backup.js`](src/course-backup.js) 负责校验和转换版本化的 JSON 备份，格式标识为 `jxnu-timetable-backup`，当前版本为 `1`。备份保存完整课程快照，浏览器存储保存相对于原始课程的改动。变更任一格式时，需考虑旧数据和旧备份的兼容性，并补充测试。
 - [`index.html`](index.html) 提供页面结构，[`src/styles/schedule.css`](src/styles/schedule.css) 定义桌面、手机和打印样式，[`src/app.js`](src/app.js) 渲染课表。[`src/course-editor.js`](src/course-editor.js) 管理课程编辑，[`src/backup-dialog.js`](src/backup-dialog.js) 处理文件选择、下载和恢复确认。新增资源时，应按依赖顺序加入网页和 [`scripts/build.mjs`](scripts/build.mjs) 的资源清单。
 - 更新排课时，按新资料同步更新 `test/` 中的课程和节次预期。修改后运行测试并重新构建，核对桌面与手机的排课、备份迁移和打印预览。

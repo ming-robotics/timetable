@@ -396,6 +396,105 @@ async function checkCourseRestoration(protocol, url, { backupFile, editedName, d
   verifyPage();
 }
 
+async function checkSemesterSettings(protocol, url) {
+  const { call, evaluate } = protocol;
+  // This instant is already Thursday at the university, but still Wednesday in the browser's zone.
+  await call('Emulation.setTimezoneOverride', { timezoneId: 'America/Los_Angeles' });
+  await call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const NativeDate = Date;
+      const fixedNow = NativeDate.parse('2026-12-16T17:05:00Z');
+      globalThis.Date = new Proxy(NativeDate, {
+        apply: () => new NativeDate(fixedNow).toString(),
+        construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [fixedNow], newTarget),
+        get: (target, key) => key === 'now' ? () => fixedNow : Reflect.get(target, key),
+      });
+    })();`,
+  });
+  const { click, text, isOpen, isVisible, reload, viewport, verifyPage } =
+    await preparePage(protocol, url, 1440, 900);
+
+  const selectedWeek = () => evaluate(() => Number(document.querySelector('#week-picker').value));
+  const savedDate = () => evaluate(() => document.querySelector('#semester-start').value);
+  const highlightedCourses = () => evaluate(() => [...document.querySelectorAll('.course-today .course-title')]
+    .filter(node => node.getClientRects().length).map(node => node.textContent).sort());
+  const thursdayCourses = ['数学物理方法', '硕士研究生思政课（必修）'].sort();
+
+  async function openSettings() {
+    if (!await isOpen('#semester-dialog')) await click('#semester-settings');
+    assert(await isOpen('#semester-dialog'));
+  }
+
+  async function saveStart(date) {
+    await openSettings();
+    await evaluate(date => {
+      const input = document.querySelector('#semester-start');
+      input.value = date;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, date);
+    await click('#save-semester');
+  }
+
+  async function waitForWeek(week) {
+    await waitFor(async () => await selectedWeek() === week, `课表未切换到预期的周次 ${week}。`);
+  }
+
+  assert.equal(await selectedWeek(), 0);
+  assert.deepEqual(await highlightedCourses(), []);
+
+  await saveStart('2026-12-01');
+  await waitFor(() => isVisible('#semester-error'), '第 1 周起始日期不为周一时应提示错误。');
+  assert.match(await text('#semester-error'), /周一|星期一/);
+  assert.equal(await selectedWeek(), 0);
+  assert(await isOpen('#semester-dialog'));
+
+  await saveStart('2026-11-30');
+  await waitForWeek(3);
+  assert.match(await text('#semester-status'), /第\s*3\s*周/);
+  assert.match(await text('#semester-status'), /2026-12-17|12\s*月\s*17\s*日|12[/.-]17/);
+  assert.deepEqual(await highlightedCourses(), thursdayCourses);
+
+  await click('#next-week');
+  assert.equal(await selectedWeek(), 4);
+  assert.deepEqual(await highlightedCourses(), []);
+  await click('#return-current-week');
+  assert.equal(await selectedWeek(), 3);
+  assert.deepEqual(await highlightedCourses(), thursdayCourses);
+
+  await click('#previous-week');
+  assert.equal(await selectedWeek(), 2);
+  await viewport(390, 844, true);
+  await reload();
+  await waitForWeek(3);
+  assert.deepEqual(await highlightedCourses(), thursdayCourses);
+  await openSettings();
+  assert.equal(await savedDate(), '2026-11-30');
+
+  await saveStart('2026-12-21');
+  await waitForWeek(0);
+  await waitFor(async () => /未开始|还未开学|开始前/.test(await text('#semester-status')),
+    '学期开始前应说明当前暂无教学周。');
+  assert.deepEqual(await highlightedCourses(), []);
+  await saveStart('2026-08-03');
+  await waitForWeek(0);
+  await waitFor(async () => /已结束|已经结束/.test(await text('#semester-status')),
+    '学期结束后应说明当前暂无教学周。');
+  assert.deepEqual(await highlightedCourses(), []);
+
+  await saveStart('2026-11-30');
+  await waitForWeek(3);
+  await openSettings();
+  await click('#clear-semester');
+  await waitForWeek(0);
+  await reload();
+  assert.equal(await selectedWeek(), 0);
+  assert.deepEqual(await highlightedCourses(), []);
+  await openSettings();
+  assert.equal(await savedDate(), '');
+  verifyPage();
+}
+
 const chrome = findChrome();
 const entries = process.argv.length > 2 ? process.argv.slice(2) : ['index.html'];
 for (const entry of entries) {
@@ -410,8 +509,9 @@ for (const entry of entries) {
     const invalidFile = join(directory, 'invalid.json');
     await writeFile(invalidFile, '{ invalid', 'utf8');
     await withChrome(chrome, protocol => checkCourseRestoration(protocol, url, backup, invalidFile));
+    await withChrome(chrome, protocol => checkSemesterSettings(protocol, url));
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-  console.log(`已验证课程编辑、刷新保留、JSON 导出和跨浏览器配置恢复（${entry}）`);
+  console.log(`已验证课程编辑、JSON 备份恢复、学期设置和刷新保留（${entry}）`);
 }
