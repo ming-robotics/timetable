@@ -37,6 +37,7 @@ function setupBackupDialog({ store, schedule, withTimetableWrite, onRestore }) {
         type: 'application/json',
         container: dialog,
       });
+      store.markBackup?.();
       showFeedback(status, '已发起 JSON 备份下载。');
     } catch (error) {
       showError(error);
@@ -70,6 +71,7 @@ function setupBackupDialog({ store, schedule, withTimetableWrite, onRestore }) {
         semesterEffect = `恢复后，第 1 周的周一为 ${backup.semesterMonday}。`;
       }
       summary.textContent = `「${file.name}」包含 ${backup.courses.length} 门课程。${current}${effect}${semesterEffect}`;
+      if (checkpoint.courseCount !== null) summary.textContent += snapshotDifference(store.load(), backup.courses);
       review.hidden = false;
       summary.focus();
     } catch (error) {

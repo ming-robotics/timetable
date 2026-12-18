@@ -144,6 +144,22 @@ function createCourseStore(storage, schedule) {
       return writeState(state);
     },
 
+    adjust(original, week, replacement, extra = false) {
+      const courses = mergeCourses(readState());
+      requireCurrentCourse(courses, original);
+      const active = courseWeeks(original);
+      if (!active.includes(week)) throw new Error('原课程在该周没有课。');
+      if (!extra) {
+        const remaining = active.filter(w => w !== week);
+        const index = courses.findIndex(c => c.id === original.id);
+        courses.splice(index, 1);
+        if (remaining.length) courses.splice(index, 0, {...original, repeat: undefined, weeks: remaining});
+        else if (replacement) replacement = {...replacement, id: original.id, credits: original.credits};
+      }
+      if (replacement) courses.push(replacement);
+      return this.replace(courses);
+    },
+
     remove(expectedCourse) {
       const state = readState();
       const { id } = expectedCourse;

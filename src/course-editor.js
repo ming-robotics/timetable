@@ -9,6 +9,12 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
   const deletionError = byId('course-delete-error');
   let selectedCourse;
   let editingCourse;
+  let adjustment;
+  const updatePattern = () => { byId('week-list').hidden = fields.pattern.value !== 'custom'; };
+  fields.pattern.onchange = updatePattern;
+  fields.firstWeek.onchange = () => {
+    if (adjustment) fields.lastWeek.value = fields.firstWeek.value;
+  };
 
   schedule.weekdays.forEach((weekday, index) => fields.day.add(new Option(weekday, index)));
   schedule.periods.forEach(([start, end], index) => {
@@ -29,7 +35,8 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     byId('evening-fields').hidden = !evening;
   }
 
-  function openEditor(course = null, slot = {}) {
+  function openEditor(course = null, slot = {}, change = null) {
+    adjustment = change;
     editingCourse = course;
     form.reset();
     formError.hidden = true;
@@ -38,6 +45,15 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
       fields[field].value = course?.[field] ?? '';
     }
     const selectedWeek = getWeek();
+    fields.color.value = courseColor(course ?? {id:crypto.getRandomValues(new Uint32Array(1)).join('')});
+    fields.notes.value = course?.notes ?? '';
+    fields.credits.value = change ? '' : course?.credits ?? '';
+    fields.credits.disabled = Boolean(change);
+    fields.pattern.value = change ? '' : course?.repeat || (course?.weeks ? 'custom' : '');
+    fields.pattern.disabled = fields.lastWeek.disabled = Boolean(change);
+    fields.weekList.value = course?.weeks?.join(', ') || '';
+    updatePattern();
+    if (change) byId('editor-title').textContent = (change.extra ? '补课' : '调课') + ' · 修改开课周可跨周安排';
     const { day = 0, start = 1, end = 1 } = course ?? slot;
     const isEvening = !isDaytimeRange(schedule.periods, { start, end });
     fields.day.value = day;
@@ -48,6 +64,7 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     fields.firstWeek.value = course?.firstWeek ?? (selectedWeek || 1);
     fields.lastWeek.value = course?.lastWeek ?? (selectedWeek || schedule.weekCount);
     fields.arranged.checked = course?.arranged ?? false;
+    if (change) fields.firstWeek.value = fields.lastWeek.value = change.week;
     updateTimeFields();
     editor.showModal();
   }
@@ -88,7 +105,7 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
       ? schedule.evening.find(session => session.end === Number(fields.evening.value))
       : null;
     const course = {
-      id: editingCourse?.id ?? `local-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
+      id: (adjustment ? null : editingCourse?.id) ?? `local-${crypto.getRandomValues(new Uint32Array(4)).join('-')}`,
       name: fields.name.value.trim(),
       group: fields.group.value.trim(),
       teacher: fields.teacher.value.trim(),
@@ -97,11 +114,22 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
       start: evening?.start ?? Number(fields.start.value),
       end: evening?.end ?? Number(fields.end.value),
       firstWeek: fields.firstWeek.valueAsNumber,
-      lastWeek: fields.lastWeek.valueAsNumber,
+      lastWeek: adjustment ? fields.firstWeek.valueAsNumber : fields.lastWeek.valueAsNumber,
+      color: fields.color.value,
+      notes: fields.notes.value,
+      ...(fields.credits.value && {credits: fields.credits.valueAsNumber}),
+      ...(fields.pattern.value === 'custom'
+        ? {weeks:fields.weekList.value.trim().split(/[,，、\s]+/).map(Number)}
+        : fields.pattern.value && {repeat:fields.pattern.value}),
       theme: editingCourse?.theme ?? 'custom',
       arranged: fields.arranged.checked,
     };
     const original = editingCourse;
+    if (adjustment) {
+      const {week, extra} = adjustment;
+      commit(editor, formError, () => store.adjust(original, week, course, extra), extra ? '已添加补课。' : '已调整单次课程。', course.id);
+      return;
+    }
     const message = original ? `已更新「${course.name}」。` : `已新增「${course.name}」。`;
     commit(editor, formError, () => store.save(course, original), message, course.id);
   });
@@ -126,6 +154,22 @@ function setupCourseEditor({ schedule, store, getWeek, withTimetableWrite, onCha
     });
   }
 
+  byId('adjust').onclick = () => {
+    const tools = byId('tools');
+    byId('tool-title').textContent = '临时调整 · ' + selectedCourse.name;
+    byId('tool-error').textContent = '';
+    const content = byId('tool-content');
+    content.innerHTML = '<label class="editor-field">原上课周<select></select></label><p>调课、补课会生成独立课程记录，可单独编辑。补课保留原安排。</p><button class="primary-button">调课 / 换教室</button><button class="secondary-button">补课</button><button class="danger-outline">停课一次</button>';
+    const picker = content.querySelector('select');
+    for (const week of courseWeeks(selectedCourse)) picker.add(new Option(formatWeekRange(week),week,false,week === getWeek()));
+    const [move, extra, skip] = content.querySelectorAll('button');
+    move.onclick = extra.onclick = event => {
+      tools.close();
+      openEditor(selectedCourse, {}, {week:Number(picker.value), extra:event.target === extra});
+    };
+    skip.onclick = () => commit(tools,byId('tool-error'),() => store.adjust(selectedCourse,Number(picker.value),null),'已取消该次课程。');
+    tools.showModal();
+  };
   return {
     setDetailCourse(course) { selectedCourse = course; },
     openNewCourse,

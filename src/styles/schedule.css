@@ -332,15 +332,7 @@ h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.17; letter-spacing: .045e
 .course-room { display: flex; align-items: baseline; gap: 5px; }
 .course-room::before { content: ""; flex: 0 0 6px; height: 6px; margin-top: 5px; align-self: flex-start; border: 1px solid currentColor; border-radius: 50%; }
 .course-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 1px 6px; flex-wrap: wrap; }
-.course-weeks { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; }
-.digital, .custom { --tone-bg: #f0ebff; --tone-line: #e8dfff; --tone-mark: #8765d2; --tone-ink: #493480; }
-.analog { --tone-bg: #e8f5f2; --tone-line: #d8eee8; --tone-mark: #439d89; --tone-ink: #20594f; }
-.machine { --tone-bg: #ebefff; --tone-line: #e0e7ff; --tone-mark: #6578cc; --tone-ink: #364782; }
-.terahertz { --tone-bg: #e9f3fb; --tone-line: #dcecf8; --tone-mark: #5998c9; --tone-ink: #234f74; }
-.math { --tone-bg: #fff3de; --tone-line: #fbebce; --tone-mark: #c68c39; --tone-ink: #72491e; }
-.politics { --tone-bg: #faedf3; --tone-line: #f5e0eb; --tone-mark: #ba6a93; --tone-ink: #783f5d; }
-.english { --tone-bg: #edf0f9; --tone-line: #e2e7f3; --tone-mark: #7a89af; --tone-ink: #415177; }
-.ethics { --tone-bg: #ffede6; --tone-line: #fae2d7; --tone-mark: #ca7e60; --tone-ink: #843f2a; }
+.course-weeks { white-space: normal; font-variant-numeric: tabular-nums; font-weight: 600; }
 
 .evening {
   display: none;
@@ -583,3 +575,65 @@ dialog::backdrop { background: #20183869; }
   .schedule-grid .course-title { font-size: 12px; }
   .schedule-grid .course-meta, .schedule-grid .course-room, .schedule-grid .course-slot { font-size: 10px; }
 }
+
+[hidden], #tool-error:empty {display:none!important}
+#more {position:relative; font-size:14px}
+#more summary {cursor:pointer; list-style:none; padding:10px; color:var(--accent); font-weight:600}
+.menu {position:absolute; z-index:10; right:0; top:100%; width:202px; padding:8px; background:var(--white); border:1px solid var(--line); border-radius:14px; box-shadow:0 10px 36px #19123e25}
+#more .menu :is(button,label) {display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:10px 12px; font:inherit; border:0; border-radius:8px; background:transparent; color:var(--ink)}
+#more button:hover {background:var(--page)}
+#more .print-label,#more .backup-label,#more .backup-label-extension {display:inline; position:static; width:auto; height:auto; clip-path:none}
+#more .print-icon,#more .backup-icon {display:none}
+#tool-content {display:grid; gap:12px; margin:16px 0; font-size:14px; line-height:1.6}
+#tool-content p {color:var(--muted)}
+#tool-content button {white-space:normal; height:auto; padding:10px}
+#detail-notes {white-space:pre-wrap}
+textarea,#appearance,#views select {border:1px solid var(--line); color:var(--ink); background:var(--white); border-radius:8px; padding:7px; font:inherit}
+textarea {resize:vertical}
+#views {display:none}
+.hero-scope,.semester-actions,.schedule-toolbar {flex-wrap:wrap}
+#term-name {overflow-wrap:anywhere}
+#overview {display:flex; align-items:center; gap:10px 26px; flex-wrap:wrap; background:var(--white); border-radius:14px; margin-top:14px; padding:16px 20px; font-size:14px; line-height:1.6; overflow-wrap:anywhere}
+#overview strong {color:var(--accent)}
+#overview span b {font-weight:500;margin-right:10px}
+#overview span::before {content:'';display:inline-block;width:8px;height:8px;background:#40ac91;border-radius:50%;margin-right:8px}
+#overview span+span::before {background:#8370db}
+.course {min-width:0;grid-template-columns:minmax(0,1fr);--tone-bg:color-mix(in srgb,var(--tone-mark) 13%,white); --tone-line:color-mix(in srgb,var(--tone-mark) 24%,white); --tone-ink:color-mix(in srgb,var(--tone-mark) 40%,#14152b); overflow-wrap:anywhere}
+@media screen {
+  .today-column {background:color-mix(in srgb,var(--accent) 6%,var(--white))}
+  .course.live {box-shadow:inset 0 0 0 2px #169877; border-color:#169877}
+  .course.past {opacity:.64}
+  .schedule-grid {position:relative}
+  .schedule-grid.show-clock::after {position:absolute;content:'';left:0;right:0;top:var(--clock-y);height:2px;background:#e65d75a3;pointer-events:none;z-index:1}
+  .dark .schedule-grid tbody .evening-session {background:var(--white)}
+  .dark .schedule-grid .session-start > * {border-color:#464560}
+  .dark .schedule-grid thead th.weekday-today {background:#443770;color:white}
+  .dark .schedule-grid td.today-column {background:#2b2946}
+  .dark .schedule {border-color:var(--line)}
+  .dark {color-scheme:dark;--page:#141420;--white:#212235;--ink:#f3f2ff;--muted:#bebdd6;--line:#38394d;--accent:#b8a9ff}
+  .dark :is(dialog,.menu,.schedule,.week-arrow,.week-select,.secondary-button,.close-button,.editor-field input,.editor-field select,.schedule-grid th,.mobile-vacancy-grid .empty-slot,.backup-option,.backup-review,.evening,.semester-bar,.mobile-vacancies summary,.course-status,.overlapping-slot,.danger-outline) {background:#212235;color:var(--ink);border-color:var(--line)}
+  .dark :is(.editor-field,.editor-check,.mobile-schedule h3,.semester-status,.backup-review p,.evening h3,.evening-range,.schedule-toolbar h2,.identity,.period,.reference summary) {color:var(--ink)}
+  .dark .course {--tone-bg:color-mix(in srgb,var(--tone-mark) 22%,#161928);--tone-line:color-mix(in srgb,var(--tone-mark) 40%,#161928);--tone-ink:color-mix(in srgb,var(--tone-mark) 16%,white)}
+  .dark :is(.primary-button,.today-badge) {background:#6753bb;color:white}
+  .dark .danger-outline {color:#ffadbe}
+  .dark .vacant-cell .empty-slot:hover {background:#38394d}
+}
+@media screen and (max-width:960px) {
+  #views,.mobile-schedule {display:flex}
+  .mobile-schedule {flex-direction:column}
+  #views {gap:6px; padding:10px 12px; font-size:13px}
+  #views button {padding:7px 12px;border:0;background:var(--page);color:var(--ink);border-radius:8px}
+  #views [aria-pressed=true] {background:#604cb3;color:white}
+  #views select {margin-left:auto}
+  #overview {display:grid;padding:12px;font-size:13px;gap:5px}
+  #overview span {display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
+  #overview span::before {margin:0}
+  #overview span b {margin:0}
+}
+@media screen and (max-width:520px) {
+  .schedule-title-group h2 {display:none}
+  .hero-scope {max-width:42vw}
+  .hero-stats {flex-shrink:0}
+  #more summary {padding-inline:4px}
+}
+@media print {#overview,#free,#views {display:none!important}}

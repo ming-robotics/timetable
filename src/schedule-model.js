@@ -1,6 +1,27 @@
+function courseWeeks(course) {
+  const {firstWeek, lastWeek, weeks, repeat} = course;
+  if (weeks) return weeks.slice();
+  return Array.from({length: lastWeek - firstWeek + 1}, (_, i) => firstWeek + i)
+    .filter(w => !repeat || w % 2 === (repeat === 'odd' ? 1 : 0));
+}
+
+function courseWeekLabel(course, compact = false) {
+  if (course.weeks) {
+    const ranges = [];
+    for (const w of course.weeks) {
+      const previous = ranges.at(-1);
+      if (previous && previous.end + 1 === w) previous.end = w;
+      else ranges.push({start:w,end:w});
+    }
+    return ranges.map(({start,end}) => start === end ? start : start+'–'+end).join('、') + '周';
+  }
+  return formatWeekRange(course.firstWeek, course.lastWeek, {compact})
+    + (course.repeat ? (course.repeat === 'odd' ? ' · 单周' : ' · 双周') : '');
+}
+
 function getCoursesForWeek(courses, week) {
   return courses
-    .filter(course => week === 0 || (week >= course.firstWeek && week <= course.lastWeek))
+    .filter(course => week === 0 || courseWeeks(course).includes(week))
     .sort((a, b) => a.day - b.day || a.start - b.start);
 }
 
@@ -64,6 +85,11 @@ function normalizeCourse(course) {
     lastWeek: course.lastWeek,
     theme: course.theme ?? 'custom',
     arranged: course.arranged ?? false,
+    ...(course.repeat && {repeat: course.repeat}),
+    ...(course.weeks && {weeks: course.weeks.slice().sort((a,b) => a-b)}),
+    ...(course.notes?.trim() && {notes: course.notes.trim()}),
+    ...(course.credits !== undefined && {credits: course.credits}),
+    ...(course.color && {color: course.color}),
   };
 }
 
@@ -95,11 +121,22 @@ function validateCourse(draft, courses, schedule) {
     return `请选择第 1–${schedule.weekCount} 周内的有效范围，结束周须等于或晚于开始周。`;
   }
 
+  const {weeks, repeat, credits, notes, color} = draft;
+  if (repeat !== undefined && !['odd','even'].includes(repeat)) return '周次模式无效。';
+  if (weeks !== undefined && (repeat || !Array.isArray(weeks) || !weeks.length ||
+      new Set(weeks).size !== weeks.length || weeks.some(w => !Number.isInteger(w) || w < firstWeek || w > lastWeek))) {
+    return '请填写开课周与结束周之间的周次，用逗号分隔，不能重复。';
+  }
+  if (credits !== undefined && (!Number.isFinite(credits) || credits < 0 || credits > 100)) return '学分须为 0 到 100。';
+  if (notes !== undefined && typeof notes !== 'string') return '备注须为文字。';
+  if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) return '课程颜色无效。';
+  const active = courseWeeks(draft);
+  if (!active.length) return '所选范围内没有符合条件的教学周。';
   const conflict = courses.find(course => (
     (id == null || course.id !== id)
     && course.day === day
     && periodRangesOverlap(draft, course)
-    && firstWeek <= course.lastWeek && course.firstWeek <= lastWeek
+    && courseWeeks(course).some(w => active.includes(w))
   ));
   return conflict ? `上课时间与「${conflict.name}」冲突，请调整节次或周次。` : '';
 }

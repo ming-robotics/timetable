@@ -17,7 +17,8 @@
     getItem: key => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
   };
-  const store = createCourseStore(browserStorage, scheduleData);
+  const workspace = createWorkspace(browserStorage, scheduleData);
+  const {store} = workspace;
   let courses = scheduleData.courses;
   let semesterMonday = '';
   let semesterError = '';
@@ -72,13 +73,17 @@
     byId('detail-time').textContent = `${weekdays[course.day]} ${formatPeriodRange(course.start, course.end)} · ${getCourseTime(periods, course, evening)}`;
     byId('detail-room').textContent = course.room || '未填写';
     byId('detail-teacher').textContent = course.teacher || '未填写';
-    byId('detail-weeks').textContent = formatWeekRange(course.firstWeek, course.lastWeek);
+    byId('detail-weeks').textContent = courseWeekLabel(course);
+    byId('detail-notes').textContent = course.notes || '无';
+    byId('detail-credits').textContent = course.credits ?? '未填写';
     courseDetail.showModal();
   }
 
   function courseCard(course, { showTime = false, isToday = false } = {}) {
-    const card = createElement('button', `course ${course.theme}`);
-    const weeks = formatWeekRange(course.firstWeek, course.lastWeek);
+    const card = createElement('button', 'course');
+    const weeks = courseWeekLabel(course);
+    card.style.setProperty('--tone-mark',courseColor(course));
+    card.dataset.day = course.day;
     const time = getCourseTime(periods, course, evening);
     card.type = 'button';
     card.dataset.courseId = course.id;
@@ -91,7 +96,7 @@
     const metadata = createElement('span', 'course-meta');
     metadata.append(
       createElement('span', '', [course.teacher, course.group].filter(Boolean).join(' · ')),
-      createElement('span', 'course-weeks', formatWeekRange(course.firstWeek, course.lastWeek, { compact: true })),
+      createElement('span', 'course-weeks', courseWeekLabel(course,true)),
     );
     const title = createElement('span', 'course-title', course.name);
     if (isToday) {
@@ -263,7 +268,7 @@
     let message = semesterError || '设置第 1 周的周一，打开时自动定位教学周。';
     if (position.state === 'active') {
       const hasCoursesToday = courses.some(course =>
-        course.day === position.day && course.firstWeek <= position.week && course.lastWeek >= position.week);
+        course.day === position.day && courseWeeks(course).includes(position.week));
       message = `今天 ${shortDate(campusDate)} · ${formatWeekRange(position.week)}`;
       if (!hasCoursesToday) message += ' · 今日无课';
     } else if (position.state === 'before') {
@@ -296,6 +301,7 @@
     renderSemesterStatus(position, week);
     renderGrid(coursesByDay, dates, todayDay);
     renderMobile(coursesByDay, dates, todayDay);
+    panel.update({courses, coursesByDay, week, position, todayDay, semesterMonday});
   }
 
   function selectWeek(week) {
@@ -305,7 +311,7 @@
 
   function refreshCampusDate() {
     const date = getCampusDate();
-    if (date === campusDate) return;
+    if (date === campusDate) return panel.tick();
     campusDate = date;
     renderSchedule();
   }
@@ -316,10 +322,10 @@
     courseStatus.classList.toggle('course-status-error', isError);
   }
 
-  function exportCalendar() {
+  function exportCalendar(options = {}) {
     try {
       const snapshot = store.loadBackupSnapshot();
-      const { content, eventCount } = createCalendarExport(snapshot, scheduleData);
+      const { content, eventCount } = createCalendarExport({...snapshot,...options}, scheduleData);
       downloadFile(content, {
         filename: `课表-${snapshot.semesterMonday}.ics`,
         type: 'text/calendar;charset=utf-8',
@@ -396,10 +402,10 @@
       weekPicker.focus();
     });
     byId('print-schedule').addEventListener('click', () => window.print());
-    byId('export-calendar').addEventListener('click', exportCalendar);
+    panel.setup();
     window.addEventListener('storage', event => {
-      const coursesChanged = event.key === COURSE_STORAGE_KEY || event.key === null;
-      const semesterChanged = coursesChanged || event.key === SEMESTER_STORAGE_KEY;
+      const coursesChanged = event.key === workspace.stateKey || event.key === null;
+      const semesterChanged = coursesChanged || event.key === workspace.dateKey;
       if (coursesChanged) loadLocalCourses();
       if (semesterChanged) loadLocalSemester();
       if (coursesChanged || semesterChanged) renderSchedule();
@@ -413,5 +419,11 @@
     renderSchedule();
   }
 
+  const panel = setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTimetableWrite,
+    reload(message) {
+      loadLocalSemester();
+      manualWeek = null;
+      applyCourseChange(store.load(),message);
+    }, showStatus});
   setupSchedule();
 })();

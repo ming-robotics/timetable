@@ -66,10 +66,13 @@ function calendarCourseUid(id, date) {
   return `${date}-${courseId}@jxnu-timetable.local`;
 }
 
-function createCalendarExport({ courses, semesterMonday }, schedule, generatedAt = new Date()) {
+function createCalendarExport({ courses, semesterMonday, fromWeek = 1, toWeek, alarm = 0 }, schedule, generatedAt = new Date()) {
   if (!isSemesterMonday(semesterMonday)) throw new Error('请先在「学期设置」填写第 1 周的周一日期。');
   validateCourseSnapshot(courses, schedule);
   if (courses.length === 0) throw new Error('当前课表没有可导出的课程。');
+  toWeek ??= schedule.weekCount;
+  if (!Number.isInteger(fromWeek) || !Number.isInteger(toWeek) || fromWeek < 1 || fromWeek > toWeek || toWeek > schedule.weekCount ||
+      !Number.isInteger(alarm) || alarm < 0 || alarm > 1440) throw new Error('请检查导出周次和提醒时间。');
   const stamp = formatCalendarTimestamp(generatedAt);
   const lines = [
     'BEGIN:VCALENDAR',
@@ -79,7 +82,7 @@ function createCalendarExport({ courses, semesterMonday }, schedule, generatedAt
   ];
   let eventCount = 0;
 
-  for (let week = 1; week <= schedule.weekCount; week++) {
+  for (let week = fromWeek; week <= toWeek; week++) {
     const weeklyCourses = getCoursesForWeek(courses, week);
     if (weeklyCourses.length === 0) continue;
     const dates = getSemesterWeekDates(semesterMonday, week);
@@ -105,11 +108,15 @@ function createCalendarExport({ courses, semesterMonday }, schedule, generatedAt
       if (course.group) description.push(`班级：${course.group}`);
       if (course.teacher) description.push(`教师：${course.teacher}`);
       if (course.arranged) description.push('人工安排');
-      lines.push(`DESCRIPTION:${escapeCalendarText(description.join('\n'))}`, 'END:VEVENT');
+      lines.push(`DESCRIPTION:${escapeCalendarText(description.join('\n'))}`);
+      if (alarm) lines.push('BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT' + alarm + 'M',
+        'DESCRIPTION:' + escapeCalendarText(course.name), 'END:VALARM');
+      lines.push('END:VEVENT');
       eventCount++;
     }
   }
 
+  if (!eventCount) throw new Error('所选周次没有课程。');
   lines.push('END:VCALENDAR', '');
   return { content: lines.map(foldCalendarLine).join(calendarLineBreak), eventCount };
 }

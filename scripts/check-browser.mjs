@@ -136,6 +136,7 @@ async function preparePage({ call, evaluate, navigate, events }, url, width, hei
   }
 
   async function click(selector, label) {
+    if (['#backup-courses','#semester-settings','#export-calendar'].includes(selector)) await click('#more summary');
     const point = await evaluate((selector, label) => {
       const button = [...document.querySelectorAll(selector)].find(node => node.getClientRects().length
         && (!label || node.querySelector('.course-title')?.textContent === label));
@@ -210,7 +211,8 @@ async function checkCalendarDownload(protocol, { click, visibleCourses }, direct
       return createObjectURL.call(URL, blob);
     };
   });
-  const file = await downloadFile(protocol, click, directory, '#export-calendar', '.ics');
+  await click('#export-calendar');
+  const file = await downloadFile(protocol, click, directory, '#download-calendar', '.ics');
   assert.match(await evaluate(() => window.downloadMimeType), /^text\/calendar(?:\s*;|$)/i);
   const content = (await readFile(file, 'utf8')).replace(/\r\n[ \t]/g, '');
   assert(content.startsWith('BEGIN:VCALENDAR\r\n'));
@@ -740,3 +742,79 @@ for (const entry of entries) {
   }
   console.log(`已验证空白格排课、周末晚间排课、课程编辑、学期设置、备份恢复和日历下载（${entry}）`);
 }
+
+async function checkAdvanced(protocol,url) {
+  const {evaluate}=protocol;
+  const {click,openCourse,viewport,verifyPage,text}=await preparePage(protocol,url,1280,900);
+  await openCourse('机器学习');
+  await click('#edit-course');
+  await evaluate(()=>{
+    const f=document.querySelector('#course-form').elements;
+    f.pattern.value='odd';
+    f.credits.value='2.5';
+    f.notes.value='周记';
+    f.color.value='#be524d';
+  });
+  await click('#save-course');
+  await waitFor(async()=>await text('#selected-credits')==='2.5','学分未更新');
+  await openCourse('机器学习');
+  assert.equal(await text('#detail-notes'),'周记');
+  await click('#adjust');
+  await click('#tool-content .danger-outline');
+  await waitFor(async()=> (await text('#course-status')).includes('取消该次'),'停课失败');
+  await click('#undo');
+  await waitFor(async()=> (await text('#course-status')).includes('已恢复'),'撤销失败');
+  await openCourse('机器学习');
+  assert.match(await text('#detail-weeks'),/单周/);
+  await click('#course-detail .close-button');
+  await viewport(360,760,true);
+  await click('#daily');
+  assert.equal(await evaluate(()=>document.querySelectorAll('#mobile-schedule section:not([hidden])').length),1);
+  await click('#weekly');
+  await click('#more summary');
+  await evaluate(()=>{const a=document.querySelector('#appearance'); a.value='dark'; a.onchange();});
+  assert(await evaluate(()=>document.documentElement.classList.contains('dark')));
+  assert(await evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await click('#terms');
+  await evaluate(()=>document.querySelector('#term-input').value='秋季');
+  const loaded = once(protocol.events,'Page.loadEventFired',{signal:AbortSignal.timeout(5000)});
+  await click('#tool-content button:last-child');
+  await loaded;
+  assert.equal(await text('#course-count'),'0');
+  await click('#more summary');
+  await click('#terms');
+  const returned = once(protocol.events,'Page.loadEventFired',{signal:AbortSignal.timeout(5000)});
+  await click('#tool-content button');
+  await returned;
+  assert.equal(await text('#selected-credits'),'2.5');
+  verifyPage();
+}
+
+async function checkOffline(chrome) {
+  const {createServer}=await import('node:http');
+  const mime={'.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.html':'text/html','.png':'image/png'};
+  const server=createServer(async(req,res)=>{
+    const file=new URL(req.url,'http://localhost').pathname.slice(1);
+    if (!/^(src\/[\w/-]+\.\w+|sw\.js|index\.html|manifest\.webmanifest|icon-\d+\.png)$/.test(file)) return res.writeHead(404).end();
+    try {
+      const bytes=await readFile(file);
+      res.writeHead(200,{'Content-Type':mime[extname(file)]}).end(bytes);
+    } catch { res.writeHead(404).end(); }
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try {
+    await withChrome(chrome,async protocol=>{
+      const {reload,text}=await preparePage(protocol,'http://127.0.0.1:'+server.address().port+'/index.html',412,860,true);
+      await waitFor(()=>protocol.evaluate(()=>!!navigator.serviceWorker.controller),'离线缓存未激活');
+      const manifest=await protocol.call('Page.getAppManifest');
+      assert.deepEqual(manifest.errors,[]);
+      await protocol.call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+      await reload();
+      assert.equal(await text('#course-count'),'8');
+    });
+  } finally { server.close(); }
+}
+await withChrome(chrome,protocol=>checkAdvanced(protocol,pathToFileURL(resolve(entries[0])).href));
+await checkOffline(chrome);
+console.log('已验证单周编辑、停课、撤销、日视图、深色模式、学期切换及离线重载');

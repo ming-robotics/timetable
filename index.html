@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f5fa">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <title>我的课程表</title>
   <link rel="stylesheet" href="src/styles/schedule.css">
 </head>
@@ -15,9 +17,19 @@
         <span id="school-name"></span>
       </div>
       <div class="topbar-actions">
-        <button class="secondary-button backup-button" id="backup-courses" type="button" aria-label="备份与恢复" title="备份与恢复"><span class="backup-icon" aria-hidden="true"></span><span class="backup-label">备份<span class="backup-label-extension">与恢复</span></span></button>
-        <button class="print-button" id="print-schedule" type="button"><span class="print-icon" aria-hidden="true"></span><span class="print-label">打印课表</span></button>
         <button class="primary-button" id="new-course" type="button"><span class="plus-icon" aria-hidden="true"></span>新增课程</button>
+        <details id="more"><summary>更多 ▾</summary>
+          <div class="menu">
+            <button id="terms">切换 / 新建学期</button>
+            <button id="semester-settings">学期设置</button>
+            <button id="export-calendar">导出日历</button>
+            <button id="backup-courses">备份与恢复</button>
+            <button id="print-schedule">打印课表</button>
+            <button id="history">历史快照</button>
+            <label>外观 <select id="appearance"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+            <button id="install">添加到桌面</button>
+          </div>
+        </details>
       </div>
     </div>
   </header>
@@ -26,19 +38,20 @@
     <section class="hero" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">我的课程表</h1>
-        <p class="hero-scope"><span id="program-name"></span><span class="scope-dot" aria-hidden="true"></span><span id="semester-weeks"></span></p>
+        <p class="hero-scope"><span id="program-name"></span><span id="term-name"></span><span class="scope-dot" aria-hidden="true"></span><span id="semester-weeks"></span></p>
       </div>
       <dl class="hero-stats">
         <div class="hero-stat"><dt id="course-count-label">全部课程</dt><dd id="course-count"></dd></div>
-        <div class="hero-stat"><dt>原课表学分</dt><dd id="selected-credits"></dd></div>
+        <div class="hero-stat"><dt id="credits-label">原课表学分</dt><dd id="selected-credits"></dd></div>
       </dl>
     </section>
 
+    <aside id="overview" hidden></aside>
     <section class="schedule" aria-labelledby="schedule-title">
       <div class="schedule-toolbar">
         <div class="schedule-title-group">
           <h2 id="schedule-title">每周课表</h2>
-          <span class="schedule-slot-hint">点空白格新增课程</span>
+          <button id="free" class="secondary-button">查空闲</button>
         </div>
         <div class="week-navigation" aria-label="选择教学周" role="group">
           <button class="week-arrow" id="previous-week" type="button" aria-label="上一周"><span class="chevron chevron-left" aria-hidden="true"></span></button>
@@ -54,9 +67,12 @@
       <div class="semester-bar">
         <p class="semester-status" id="semester-status" role="status"></p>
         <div class="semester-actions">
+          <button class="secondary-button" id="undo" hidden>撤销</button>
+          <button class="secondary-button" id="setup-date">设置开学日</button>
+          <button class="secondary-button" id="remind" hidden>建议备份</button>
           <button class="secondary-button" id="return-current-week" type="button" hidden>回到本周</button>
-          <button class="secondary-button" id="export-calendar" type="button">导出日历</button>
-          <button class="secondary-button" id="semester-settings" type="button">学期设置</button>
+
+
         </div>
       </div>
       <p class="course-status" id="course-status" role="status" hidden></p>
@@ -74,6 +90,7 @@
         <h3>晚间节次</h3>
         <p id="evening-periods"></p>
       </div>
+      <div id="views"><button id="weekly">周视图</button><button id="daily">日视图</button><select id="chosen-day" aria-label="查看星期"></select></div>
       <div class="mobile-schedule" id="mobile-schedule"></div>
     </section>
 
@@ -92,10 +109,13 @@
       <dt>上课时间</dt><dd id="detail-time"></dd>
       <dt>上课地点</dt><dd id="detail-room"></dd>
       <dt>任课教师</dt><dd id="detail-teacher"></dd>
+      <dt>课程学分</dt><dd id="detail-credits"></dd>
+      <dt>课程备注</dt><dd id="detail-notes"></dd>
       <dt>开课周次</dt><dd id="detail-weeks"></dd>
     </dl>
     <div class="dialog-actions">
       <button class="danger-outline" id="delete-course" type="button">删除课程</button>
+      <button class="secondary-button" id="adjust">临时调课</button>
       <button class="primary-button" id="edit-course" type="button">编辑课程</button>
     </div>
   </dialog>
@@ -127,6 +147,13 @@
         <label class="editor-field">开课周 <input name="firstWeek" type="number" min="1" step="1" required></label>
         <label class="editor-field">结束周 <input name="lastWeek" type="number" min="1" step="1" required></label>
       </div>
+      <label class="editor-field">开课规律<select name="pattern"><option value="">每周</option><option value="odd">单周</option><option value="even">双周</option><option value="custom">指定周次</option></select></label>
+      <label class="editor-field" id="week-list" hidden>指定周次<input name="weekList" placeholder="例如 1, 3, 6"></label>
+      <div class="editor-fields">
+        <label class="editor-field">学分<input name="credits" type="number" step="0.01" min="0" max="100" placeholder="未填写"></label>
+        <label class="editor-field">课程颜色<input name="color" type="color"></label>
+      </div>
+      <label class="editor-field">备注<textarea name="notes" rows="2" placeholder="作业、考试安排或课程群号"></textarea></label>
       <label class="editor-check"><input name="arranged" type="checkbox"> 人工安排</label>
       <p class="form-error" id="course-form-error" role="alert" tabindex="-1" hidden></p>
       <div class="dialog-actions">
@@ -192,6 +219,10 @@
     </form>
   </dialog>
 
+  <dialog id="tools">
+    <div class="detail-header"><h2 id="tool-title"></h2><form method="dialog"><button class="close-button" aria-label="关闭">×</button></form></div>
+    <div id="tool-content"></div><p class="form-error" id="tool-error" role="alert"></p>
+  </dialog>
   <noscript><p class="wrap">请在浏览器中启用 JavaScript 查看课表。</p></noscript>
 
   <script src="src/data/schedule.js" defer></script>
@@ -204,6 +235,8 @@
   <script src="src/course-editor.js" defer></script>
   <script src="src/backup-dialog.js" defer></script>
   <script src="src/semester-dialog.js" defer></script>
+  <script src="src/workspace.js" defer></script>
+  <script src="src/panel.js" defer></script>
   <script src="src/app.js" defer></script>
 </body>
 </html>
