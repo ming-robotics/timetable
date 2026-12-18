@@ -637,3 +637,86 @@ textarea {resize:vertical}
   #more summary {padding-inline:4px}
 }
 @media print {#overview,#free,#views {display:none!important}}
+.menu {max-height:72dvh; overflow:auto}
+#tools {max-height:86dvh;overflow:auto}
+#query,.time-pair input {font:inherit;color:var(--ink);background:var(--page);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+.time-pair {display:grid;grid-template-columns:5em 1fr 1fr;align-items:center;gap:5px}
+#dock,.hide-room .course-room,.hide-teacher .course-meta>span:first-child,.hide-weeks .course-weeks,.hide-remaining .remaining,.remaining:empty {display:none}
+.remaining {font-size:11px;opacity:.76;display:block;margin-top:4px}
+.course-room {font-weight:600}
+.vacant-cell .empty-slot:not(:hover,:focus-visible) {opacity:.42}
+@media screen {
+.course.live {position:relative}
+.course.live::after {content:"";position:absolute;bottom:0;left:0;width:var(--elapsed);height:4px;background:var(--tone-mark)}
+.immersive :is(.topbar,.hero,.schedule-toolbar,.semester-bar,.reference,#views,#dock,#overview,.mobile-vacancies,#remind,#setup-date,.plus-icon,footer) {display:none!important}
+#leave-focus {position:fixed;bottom:16px;right:12px;z-index:20;background:var(--white)}
+#overview b:first-child {color:var(--accent)}
+}
+@media screen and (max-width:960px){
+body:not(.immersive) {padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+#dock {display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--white);border-top:1px solid var(--line);z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+#dock button {flex:1;border:0;background:none;color:var(--ink);font:inherit;font-size:14px;min-height:54px}
+#dock [data-go="new-course"] {color:var(--accent);font-weight:bold}
+.course {user-select:none;-webkit-touch-callout:none}
+}
+@media print {#leave-focus,.remaining,#update-app {display:none!important}}
+
+.search-results {display:grid;gap:8px}
+#leave-focus[hidden]{display:none}
+
+/* Handheld controls and narrow screens */
+@media screen and (max-width:960px) {
+  html {scroll-padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+  .identity,.hero>div {min-width:0}
+  #school-name,#term-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brand-mark {flex-shrink:0}
+  #term-name:empty {display:none}
+  .mobile-schedule {touch-action:pan-y pinch-zoom}
+  button,summary,select {touch-action:manipulation}
+  :is(.week-arrow,.week-select,#views button,#chosen-day,#free,#more summary,#new-course,.semester-actions button,.mobile-vacancies summary,.mobile-vacancy-grid .empty-slot,dialog button,#more .menu button,#more .menu label) {min-height:44px}
+  .week-arrow,.close-button {width:44px;flex-basis:44px}
+  #more summary,.mobile-vacancies summary {align-content:center}
+  #more .menu {overscroll-behavior:contain;max-height:calc(100dvh - 128px - env(safe-area-inset-bottom))}
+  #more.from-dock .menu {position:fixed;inset:auto 10px calc(60px + env(safe-area-inset-bottom)) auto;width:min(288px,calc(100vw - 20px))}
+  #dock button:active,#dock [aria-expanded=true],#views button:active {background:var(--page);color:var(--accent)}
+  .course:active {filter:brightness(.94)}
+  dialog {overscroll-behavior:contain;max-height:calc(100dvh - 32px)}
+  dialog :is(input,select,textarea),#query,.time-pair input,#chosen-day,#appearance {font-size:16px}
+  dialog :is(input,select):not([type=checkbox],[type=color]),#query {min-height:44px}
+  #tool-content label:has(input[type=checkbox]) {display:flex;align-items:center;gap:8px;min-height:44px}
+  #tool-content input[type=checkbox] {width:20px;height:20px}
+  #tool-content input[type=color] {height:44px;width:23%}
+  #chosen-day {border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:8px;padding-inline:6px}
+  #leave-focus {bottom:calc(12px + env(safe-area-inset-bottom));min-height:44px}
+  body.immersive {padding-bottom:68px}
+}
+@media screen and (max-width:520px) {
+  main.wrap {margin-top:10px}
+  .hero {min-height:96px;padding:14px;gap:8px}
+  h1 {font-size:clamp(20px,6.2vw,26px);white-space:nowrap}
+  .hero-scope {gap:4px 6px}
+  .hero-stat {padding-inline:7px}
+  .schedule {margin-top:10px}
+  .schedule-toolbar {padding:8px 10px;gap:6px}
+  .week-navigation {gap:4px}
+  #free {padding-inline:8px}
+  .semester-status {flex:1 1 142px}
+  .semester-actions button {padding-inline:8px}
+  .evening {gap:5px;padding:8px 10px}
+  .evening p {gap:4px 10px;justify-content:space-between;width:100%}
+  .evening-range {margin-left:1px}
+  #views {padding:7px 10px}
+  .mobile-session {grid-template-columns:78px minmax(0,1fr)}
+  .mobile-vacancies summary {padding:12px;font-size:13px}
+}
+@media screen and (max-width:350px) {
+  .wrap {width:calc(100% - 16px)}
+  .hero {padding:12px 10px}
+  .hero-stat {padding-inline:5px}
+  .week-select {min-width:92px;padding-inline:7px 24px}
+  .week-navigation {gap:2px}
+  .evening {font-size:11px}
+  #views button {padding-inline:9px}
+  .time-pair {grid-template-columns:1fr 1fr}
+  .time-pair input:first-child {grid-column:1}
+}

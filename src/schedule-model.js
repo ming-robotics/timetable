@@ -138,7 +138,7 @@ function validateCourse(draft, courses, schedule) {
     && periodRangesOverlap(draft, course)
     && courseWeeks(course).some(w => active.includes(w))
   ));
-  return conflict ? `上课时间与「${conflict.name}」冲突，请调整节次或周次。` : '';
+  return conflict ? `上课时间与「${conflict.name}」冲突，请调整节次或周次。第${courseWeeks(conflict).filter(w=>active.includes(w)).join("、")}周 · ${schedule.weekdays[day]} · ${formatPeriodRange(Math.max(start,conflict.start),Math.min(end,conflict.end))}` : '';
 }
 
 function groupCoursesByPeriod(courses) {

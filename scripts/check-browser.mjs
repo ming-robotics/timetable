@@ -746,7 +746,29 @@ for (const entry of entries) {
 async function checkAdvanced(protocol,url) {
   const {evaluate}=protocol;
   const {click,openCourse,viewport,verifyPage,text}=await preparePage(protocol,url,1280,900);
-  await openCourse('机器学习');
+  await evaluate(()=>{
+    const old=downloadFile;
+    downloadFile=blob=>{
+      downloadFile=old;
+      createImageBitmap(blob).then(image=>window.posterWidth=image.width);
+    };
+    document.querySelector('#poster').click();
+    document.querySelector('#no-room').click();
+    document.querySelector('#no-teacher').click();
+    document.querySelector('#tool-content button').click();
+  });
+  await waitFor(()=>evaluate(()=>window.posterWidth===1080),'PNG 长图导出失败');
+  await evaluate(()=>document.querySelector('#stats').click());
+  assert.equal(await evaluate(()=>document.querySelectorAll('#tool-content button').length),16);
+  await evaluate(()=>{
+    document.querySelector('#tools').close();
+    document.querySelector('#find-course').click();
+    const input=document.querySelector('#query');
+    input.value='机器学习';
+    input.oninput();
+    document.querySelector('.search-results button').click();
+  });
+  assert.equal(await text('#detail-title'),'机器学习');
   await click('#edit-course');
   await evaluate(()=>{
     const f=document.querySelector('#course-form').elements;
@@ -762,6 +784,13 @@ async function checkAdvanced(protocol,url) {
   await click('#adjust');
   await click('#tool-content .danger-outline');
   await waitFor(async()=> (await text('#course-status')).includes('取消该次'),'停课失败');
+  await evaluate(()=>{
+    document.querySelector('#prefs').click();
+    document.querySelector('#school-input').value='';
+    document.querySelector('#tool-content button').click();
+  });
+  assert(await evaluate(()=>document.querySelector('#tool-error').getClientRects().length>0));
+  await evaluate(()=>document.querySelector('#tools').close());
   await click('#undo');
   await waitFor(async()=> (await text('#course-status')).includes('已恢复'),'撤销失败');
   await openCourse('机器学习');
@@ -775,6 +804,13 @@ async function checkAdvanced(protocol,url) {
   await evaluate(()=>{const a=document.querySelector('#appearance'); a.value='dark'; a.onchange();});
   assert(await evaluate(()=>document.documentElement.classList.contains('dark')));
   assert(await evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert(await evaluate(()=>document.querySelector('#dock').offsetHeight>0));
+  await evaluate(()=>document.querySelector('#prefs').click());
+  assert(await evaluate(()=>document.querySelector('#tools').scrollWidth<=document.querySelector('#tools').clientWidth));
+  await evaluate(()=>{
+    document.querySelector('#tools').close();
+    document.querySelector('#more').open=true;
+  });
   await click('#terms');
   await evaluate(()=>document.querySelector('#term-input').value='秋季');
   const loaded = once(protocol.events,'Page.loadEventFired',{signal:AbortSignal.timeout(5000)});
@@ -787,17 +823,39 @@ async function checkAdvanced(protocol,url) {
   await click('#tool-content button');
   await returned;
   assert.equal(await text('#selected-credits'),'2.5');
+  await evaluate(()=>{
+    const previous=downloadFile;
+    let payload;
+    downloadFile=value=>{payload=value;};
+    document.querySelector('#archive').click();
+    document.querySelector('#tool-content button').click();
+    downloadFile=previous;
+    const file=document.querySelector('#tool-content input');
+    const data=new DataTransfer();
+    data.items.add(new File([payload],'archive.json'));
+    file.files=data.files;
+    const ask=window.confirm;
+    window.confirm=()=>true;
+    file.onchange().finally(()=>{window.confirm=ask;});
+  });
+  await waitFor(()=>evaluate(()=>JSON.parse(localStorage.getItem('jxnu-timetable:terms')).list.length===4),'全学期副本未恢复');
+  assert.equal(await evaluate(()=>{
+    const list=JSON.parse(localStorage.getItem('jxnu-timetable:terms')).list;
+    return JSON.parse(localStorage.getItem('jxnu-timetable:courses:'+list[2].id)).edits[0].credits;
+  }),2.5);
   verifyPage();
 }
 
 async function checkOffline(chrome) {
   const {createServer}=await import('node:http');
   const mime={'.js':'text/javascript','.css':'text/css','.webmanifest':'application/manifest+json','.html':'text/html','.png':'image/png'};
+  let revised=false;
   const server=createServer(async(req,res)=>{
     const file=new URL(req.url,'http://localhost').pathname.slice(1);
     if (!/^(src\/[\w/-]+\.\w+|sw\.js|index\.html|manifest\.webmanifest|icon-\d+\.png)$/.test(file)) return res.writeHead(404).end();
     try {
-      const bytes=await readFile(file);
+      let bytes=await readFile(file);
+      if(revised && file==='sw.js') bytes=bytes.toString().replace('const cacheName = prefix +',"const cacheName = prefix + 'revised-' +");
       res.writeHead(200,{'Content-Type':mime[extname(file)]}).end(bytes);
     } catch { res.writeHead(404).end(); }
   });
@@ -807,9 +865,16 @@ async function checkOffline(chrome) {
     await withChrome(chrome,async protocol=>{
       const {reload,text}=await preparePage(protocol,'http://127.0.0.1:'+server.address().port+'/index.html',412,860,true);
       await waitFor(()=>protocol.evaluate(()=>!!navigator.serviceWorker.controller),'离线缓存未激活');
+      revised=true;
+      await protocol.evaluate(()=>{navigator.serviceWorker.ready.then(reg=>reg.update());});
+      await waitFor(()=>protocol.evaluate(()=>!!document.querySelector('#update-app')),'未发现离线更新');
+      const refreshed=once(protocol.events,'Page.loadEventFired',{signal:AbortSignal.timeout(8000)});
+      await protocol.evaluate(()=>document.querySelector('#update-app').click());
+      await refreshed;
       const manifest=await protocol.call('Page.getAppManifest');
       assert.deepEqual(manifest.errors,[]);
       await protocol.call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+      await protocol.evaluate(()=>history.replaceState(null,'','./?from=home'));
       await reload();
       assert.equal(await text('#course-count'),'8');
     });
@@ -818,3 +883,74 @@ async function checkOffline(chrome) {
 await withChrome(chrome,protocol=>checkAdvanced(protocol,pathToFileURL(resolve(entries[0])).href));
 await checkOffline(chrome);
 console.log('已验证单周编辑、停课、撤销、日视图、深色模式、学期切换及离线重载');
+
+async function checkTouch(protocol,url){
+  const {evaluate,call}=protocol;
+  const {viewport,verifyPage}=await preparePage(protocol,url,320,640,true);
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+  for(const [width,height] of [[320,640],[360,740],[390,844],[430,932],[844,390]]){
+    await viewport(width,height,true);
+    const issues=await evaluate(()=>{
+      const issues=[];
+      const $=s=>document.querySelector(s);
+      if(document.documentElement.scrollWidth>innerWidth)issues.push('页面横向溢出');
+      if($('#page-title').scrollWidth>$('#page-title').clientWidth)issues.push('标题截断');
+      for(const el of document.querySelectorAll('.week-arrow,#views button,.mobile-vacancies summary,#dock button')){
+        if(el.offsetWidth<44||el.offsetHeight<44)issues.push(el.outerHTML.slice(0,60));
+      }
+      for(const id of ['new-course','prefs','archive','find-course']){
+        $('#'+id).click();
+        const dialog=$('dialog[open]');
+        if(dialog.scrollWidth>dialog.clientWidth||dialog.offsetHeight>innerHeight)issues.push(id);
+        dialog.close();
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[],width+'px '+issues.join(','));
+  }
+  await viewport(390,844,true);
+  const touch=(type,point)=>call('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
+  async function center(selector){
+    return evaluate(selector=>{
+      const el=document.querySelector(selector);
+      const {x,y,width,height}=el.getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    },selector);
+  }
+  async function tap(selector,duration=60){
+    await touch('touchStart',await center(selector));
+    await delay(duration);
+    await touch('touchEnd');
+    await delay(120);
+  }
+  const card='#mobile-schedule .course';
+  await evaluate(()=>window.scrollTo(0,300));
+  await delay(100);
+  await tap('#dock [data-go=more]');
+  assert(await evaluate(()=>document.querySelector('#more').open && scrollY===300));
+  await tap('#dock [data-go=more]');
+  await tap(card);
+  assert(await evaluate(()=>document.querySelector('#course-detail').open));
+  await tap('#course-detail .close-button');
+  await tap(card,680);
+  assert(await evaluate(()=>document.querySelector('#course-editor').open));
+  await evaluate(()=>document.querySelectorAll('dialog[open]').forEach(d=>d.close()));
+  async function swipe(dx,dy){
+    const {x,y}=await center(card);
+    await touch('touchStart',{x,y});
+    for(let i=1;i<=6;i++){
+      await touch('touchMove',{x:x+dx*i/6,y:y+dy*i/6});
+      await delay(35);
+    }
+    await touch('touchEnd');
+    await delay(250);
+  }
+  await swipe(-120,4);
+  assert(await evaluate(()=>document.querySelector('#week-picker').value==='1'&&!document.querySelector('dialog[open]')));
+  await evaluate(()=>window.scrollTo(0,260));
+  await swipe(6,-100);
+  assert(await evaluate(()=>scrollY>260&&document.querySelector('#week-picker').value==='1'&&!document.querySelector('dialog[open]')));
+  verifyPage();
+}
+await withChrome(chrome,protocol=>checkTouch(protocol,pathToFileURL(resolve(entries[0])).href));
+console.log('已验证手机横竖屏布局、底栏菜单、短按、长按、切周和纵向滚动');

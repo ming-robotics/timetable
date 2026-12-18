@@ -16,6 +16,7 @@
   const browserStorage = {
     getItem: key => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key),
   };
   const workspace = createWorkspace(browserStorage, scheduleData);
   const {store} = workspace;
@@ -79,42 +80,7 @@
     courseDetail.showModal();
   }
 
-  function courseCard(course, { showTime = false, isToday = false } = {}) {
-    const card = createElement('button', 'course');
-    const weeks = courseWeekLabel(course);
-    card.style.setProperty('--tone-mark',courseColor(course));
-    card.dataset.day = course.day;
-    const time = getCourseTime(periods, course, evening);
-    card.type = 'button';
-    card.dataset.courseId = course.id;
-    const description = [course.name, course.group, `${weekdays[course.day]} ${time}`, course.room, course.teacher, weeks];
-    if (isToday) {
-      card.classList.add('course-today');
-      description.unshift('今天的课程');
-    }
-    card.setAttribute('aria-label', `${description.filter(Boolean).join('，')}。查看课程详情`);
-    const metadata = createElement('span', 'course-meta');
-    metadata.append(
-      createElement('span', '', [course.teacher, course.group].filter(Boolean).join(' · ')),
-      createElement('span', 'course-weeks', courseWeekLabel(course,true)),
-    );
-    const title = createElement('span', 'course-title', course.name);
-    if (isToday) {
-      const heading = createElement('span', 'course-today-heading');
-      heading.append(title, createElement('span', 'today-badge', '今天'));
-      card.append(heading);
-    } else {
-      card.append(title);
-    }
-    if (showTime) {
-      card.append(createElement('span', 'course-slot', `${formatPeriodRange(course.start, course.end)} · ${time}`));
-    }
-    if (course.room) card.append(createElement('span', 'course-room', course.room));
-    card.append(metadata);
-    card.addEventListener('click', () => showDetails(course));
-    return card;
-  }
-
+  const courseCard = makeCards({createElement,showDetails,byId,weekdays,periods,evening});
   function courseCell(courses, todayDay, { rowSpan = 1, showTime = false } = {}) {
     const cell = createElement('td', 'course-cell');
     cell.rowSpan = rowSpan;
@@ -350,6 +316,7 @@
       courses = store.load();
       showStatus('');
     } catch (error) {
+      if(workspace.id) courses = [];
       showStatus(error.message, true);
     }
   }
@@ -404,6 +371,7 @@
     byId('print-schedule').addEventListener('click', () => window.print());
     panel.setup();
     window.addEventListener('storage', event => {
+      if(event.key === workspace.stateKey+':backup:dirty' || event.key === workspace.stateKey+':history') { renderSchedule(); return; }
       const coursesChanged = event.key === workspace.stateKey || event.key === null;
       const semesterChanged = coursesChanged || event.key === workspace.dateKey;
       if (coursesChanged) loadLocalCourses();

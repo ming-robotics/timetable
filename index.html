@@ -25,6 +25,13 @@
             <button id="export-calendar">导出日历</button>
             <button id="backup-courses">备份与恢复</button>
             <button id="print-schedule">打印课表</button>
+            <button id="find-course">查找课程</button>
+            <button id="stats">课程统计</button>
+            <button id="holiday">节假日与调休</button>
+            <button id="poster">导出高清长图</button>
+            <button id="focus-mode">沉浸模式</button>
+            <button id="prefs">个性化设置</button>
+            <button id="archive">全学期与重要快照</button>
             <button id="history">历史快照</button>
             <label>外观 <select id="appearance"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
             <button id="install">添加到桌面</button>
@@ -223,6 +230,8 @@
     <div class="detail-header"><h2 id="tool-title"></h2><form method="dialog"><button class="close-button" aria-label="关闭">×</button></form></div>
     <div id="tool-content"></div><p class="form-error" id="tool-error" role="alert"></p>
   </dialog>
+  <button hidden id="leave-focus" class="secondary-button">退出沉浸</button>
+  <nav id="dock" aria-label="快捷操作"><button data-go="return-current-week">本周</button><button data-go="find-course">搜索</button><button data-go="new-course">＋ 新增</button><button data-go="stats">统计</button><button data-go="more" aria-controls="more" aria-expanded="false">更多</button></nav>
   <noscript><p class="wrap">请在浏览器中启用 JavaScript 查看课表。</p></noscript>
 
   <script src="src/data/schedule.js" defer></script>
@@ -236,6 +245,11 @@
   <script src="src/backup-dialog.js" defer></script>
   <script src="src/semester-dialog.js" defer></script>
   <script src="src/workspace.js" defer></script>
+  <script src="src/preferences.js" defer></script>
+  <script src="src/planning.js" defer></script>
+  <script src="src/archive.js" defer></script>
+  <script src="src/insights.js" defer></script>
+  <script src="src/cards.js" defer></script>
   <script src="src/panel.js" defer></script>
   <script src="src/app.js" defer></script>
 </body>

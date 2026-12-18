@@ -6,11 +6,13 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
   let state, daily = false, installPrompt;
   function open(title, html = '') {
     byId('tool-title').textContent = title;
+    byId('tool-error').hidden = false;
     byId('tool-error').textContent = '';
     content.innerHTML = html;
     dialog.showModal();
   }
   function error(e) {
+    byId('tool-error').hidden = false;
     byId('tool-error').textContent = e.message;
   }
   function button(label, action) {
@@ -44,17 +46,21 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
       });
     } catch (e) { showStatus(e.message,true); }
   }
+  async function changeTerm(...args) {
+    try { await withTimetableWrite(()=>workspace.switchTerm(...args)); }
+    catch(e) { error(e); }
+  }
   function terms() {
-    open('我的学期','<p>各学期独立保存，JSON 备份仅包含当前学期。</p>');
+    open('我的学期','<p>各学期独立保存，单学期 JSON 仅包含当前学期，可从更多中备份所有学期。</p>');
     try {
       for (const term of workspace.terms().list) {
         button(term.name + (term.id === workspace.id ? ' · 当前' : ''), () => {
-          try { workspace.switchTerm(term.id); } catch (e) { error(e); }
+          changeTerm(term.id);
         });
       }
       content.insertAdjacentHTML('beforeend','<label class="editor-field">新学期名称<input id="term-input" maxlength="30" placeholder="例如 2027 春季"></label><label><input type="checkbox" id="copy-term"> 复制当前课程</label>');
       button('新建并切换', () => {
-        try { workspace.switchTerm(null,byId('term-input').value,byId('copy-term').checked); } catch(e) { error(e); }
+        changeTerm(null,byId('term-input').value,byId('copy-term').checked);
       });
     } catch(e) { error(e); }
   }
@@ -92,6 +98,7 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
     });
   }
   function setup() {
+    setupPlanning({byId,workspace,open,content,button,error,dialog,get:()=>state,withTimetableWrite,reload,selectWeek});
     weekdays.forEach((name,i) => dayPicker.add(new Option(name,i)));
     byId('weekly').onclick = () => view(false);
     byId('daily').onclick = dayPicker.onchange = () => view(true);
@@ -102,6 +109,10 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
     byId('export-calendar').onclick = calendar;
     byId('setup-date').onclick = () => byId('semester-settings').click();
     byId('remind').onclick = () => byId('backup-courses').click();
+    more.ontoggle=()=>{
+      if(!more.open)more.classList.remove('from-dock');
+      document.querySelector('#dock [data-go="more"]').setAttribute('aria-expanded',more.open);
+    };
     document.addEventListener('click',e => {
       if (!more.contains(e.target) || e.target.closest('button')) more.open = false;
     });
@@ -121,76 +132,41 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
     theme();
     let start;
     const mobile = byId('mobile-schedule');
-    mobile.ontouchstart = e => { start = e.touches.length === 1 ? e.touches[0] : null; };
-    mobile.ontouchend = e => {
-      if (!start) return;
+    mobile.addEventListener('touchcancel',()=>{start=null;});
+    mobile.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null;},{passive:true});
+    mobile.addEventListener('touchend',e=>{
+      if (!start || document.querySelector('dialog[open]')) {start=null;return;}
       const end = e.changedTouches[0], dx = end.clientX - start.clientX;
       if (Math.abs(dx)>65 && Math.abs(dx)>2*Math.abs(end.clientY-start.clientY)) {
-        selectWeek(Math.max(0,Math.min(weekCount,state.week + (dx<0 ? 1 : -1))));
+        const next=Math.max(0,Math.min(weekCount,state.week + (dx<0 ? 1 : -1)));
+        if(next!==state.week){
+          selectWeek(next);
+          if(mobile.getBoundingClientRect().top<0)
+            document.querySelector('.schedule-toolbar').scrollIntoView({block:'start'});
+        }
       }
       start = null;
-    };
+    },{passive:true});
     window.addEventListener('beforeinstallprompt',e => {e.preventDefault(); installPrompt = e;});
     byId('install').onclick = () => {
       if (installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
       open('添加到桌面',location.protocol === 'file:' ? '本地文件可创建桌面快捷方式。手机安装需要用 HTTPS 打开本站，再从浏览器菜单选择“添加到主屏幕”。本地课表请先下载备份再迁移。' : '在浏览器分享或菜单中选择“添加到主屏幕”或“安装应用”。');
     };
     if (location.protocol !== 'file:' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => showStatus('无法启用离线缓存。',true));
+      navigator.serviceWorker.register('./sw.js').then(reg=>{
+        function promptUpdate(){
+          if (!navigator.serviceWorker.controller || byId('update-app')) return;
+          const b=document.createElement('button');
+          b.id='update-app'; b.className='primary-button'; b.textContent='有新版 · 保存编辑后点击更新';
+          b.onclick=()=>{if(reg.waiting){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});reg.waiting.postMessage('activate');}else location.reload();};
+          document.querySelector('main').prepend(b);
+        }
+        if(reg.waiting) promptUpdate();
+        reg.onupdatefound=()=>{const worker=reg.installing;worker.onstatechange=()=>{if(worker.state==='installed')promptUpdate();};};
+      }).catch(() => showStatus('无法启用离线缓存。',true));
     }
   }
-  const minutes = value => Number(value.slice(0,2))*60 + Number(value.slice(3));
-  function tick() {
-    const {position,courses,todayDay,semesterMonday} = state;
-    const overview = byId('overview');
-    overview.hidden = !position.week;
-    overview.replaceChildren();
-    const grid = document.querySelector('.schedule-grid');
-    grid.classList.remove('show-clock');
-    if (!position.week) return;
-    const clock = new Date(Date.now()+8*3600000).toISOString().slice(11,16);
-    const now = minutes(clock);
-    const times = c => getCourseTimeRange(periods,c,evening).map(minutes);
-    const today = getCoursesForWeek(courses,position.week).filter(c => c.day === position.day);
-    const live = today.find(c => times(c)[0]<=now && now<times(c)[1]);
-    const upcoming = today.filter(c => times(c)[0]>now);
-    let next = upcoming[0], day = '';
-    for (let w=position.week; !next && w<=weekCount;w++) {
-      next = getCoursesForWeek(courses,w).find(c => w>position.week || c.day>position.day);
-      if (next) day = getSemesterWeekDates(semesterMonday,w)[next.day]?.slice(5) + ' ';
-    }
-    const summary = document.createElement('strong');
-    summary.textContent = weekdays[position.day] + ' · 今日 ' + today.length + ' 节 · 待上 ' + upcoming.length + ' 节';
-    overview.append(summary);
-    for (const c of [live,next]) {
-      if (!c) continue;
-      const row = document.createElement('span');
-      const label = c === live ? '正在上课' : day ? '下一节 ' + day : '还有 ' + (times(c)[0]-now) + ' 分钟';
-      for (const value of [label,c.name,getCourseTime(periods,c,evening),c.room].filter(Boolean)) {
-        const part = document.createElement('b');
-        part.textContent = value;
-        row.append(part);
-      }
-      overview.append(row);
-    }
-    if (!live && !next) overview.append('本学期课程已结束');
-    if (todayDay === null) return;
-    for (const card of document.querySelectorAll('.course-today')) {
-      const course = today.find(c => c.id === card.dataset.courseId);
-      if (!course) continue;
-      card.classList.toggle('live',course === live);
-      card.classList.toggle('past',times(course)[1]<=now);
-    }
-    [...byId('schedule-rows').children].forEach((row,i) => {
-      const [a,b] = slots[i].time.map(minutes);
-      const active = a<=now && now<b && (i<periods.length || (live ? live.end===slots[i].end : i===slots.length-1));
-      if (active) {
-        const y = row.getBoundingClientRect().top - grid.getBoundingClientRect().top + row.offsetHeight*(now-a)/(b-a);
-        grid.style.setProperty('--clock-y',y+'px');
-        grid.classList.add('show-clock');
-      }
-    });
-  }
+  function tick() { refreshInsights(state,byId,slots); }
   function update(next) {
     if (next.todayDay !== null && next.todayDay !== state?.todayDay) dayPicker.value = next.todayDay;
     state = next;
@@ -198,14 +174,16 @@ function setupPanel({byId, workspace, slots, selectWeek, exportCalendar, withTim
     byId('setup-date').hidden = Boolean(state.semesterMonday);
     const recorded = state.courses.filter(c => c.credits !== undefined);
     const sum = recorded.reduce((n,c) => n+c.credits,0);
-    const original = !workspace.id && !recorded.length;
+    const original = !workspace.id && !recorded.length && state.courses.length===scheduleData.courses.length &&
+      state.courses.every(c=>scheduleData.courses.some(base=>base.id===c.id && base.name===c.name));
     byId('credits-label').textContent = original ? '原课表学分' : recorded.length === state.courses.length ? '学期总学分' : '已填学分';
     byId('selected-credits').textContent = original ? selectedCredits : Number(sum.toFixed(2));
     byId('selected-credits').title = '原课表共 ' + selectedCredits + ' 学分 · 当前已填 ' + recorded.length + '/' + state.courses.length;
+    byId('undo').hidden=true;
     try {
       byId('term-name').textContent = workspace.id ? ' · ' + workspace.terms().list.find(t=>t.id===workspace.id).name : '';
-      byId('undo').hidden = !workspace.history().length;
       byId('remind').hidden = !workspace.needsBackup();
+      byId('undo').hidden = !workspace.history().length;
     } catch {}
     for (const card of document.querySelectorAll('.course[data-day]')) {
       if (state.week && state.position.week && (state.week < state.position.week ||
